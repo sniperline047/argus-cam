@@ -200,7 +200,16 @@ func newRig(t *testing.T, listed []config.Camera) *rig {
 		RTSPPathHD: "/hd", RTSPPathSD: "/sd", HomeGatewayIP: "192.168.1.1", Location: time.UTC,
 	}
 	recordings := filepath.Join(state, "recordings")
-	if r.list, err = roster.Open(roster.Options{Path: filepath.Join(state, "cameras.json"), Listed: listed, Logf: r.log.logf,
+	seed, err := roster.Open(roster.Options{Path: filepath.Join(state, "cameras.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range listed {
+		if err := seed.Add(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r.list, err = roster.Open(roster.Options{Path: filepath.Join(state, "cameras.json"), Logf: r.log.logf,
 		Taken: func(id string) bool {
 			_, err := os.Lstat(filepath.Join(recordings, id))
 			return err == nil

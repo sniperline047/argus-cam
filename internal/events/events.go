@@ -1,5 +1,5 @@
-// Package events keeps an append-only record of what happened: motion, cameras going quiet and coming back,
-// routers not answering. It is one JSON line per event in a private file that never grows past a size cap.
+// Package events keeps an append-only record of what happened, such as motion and cameras going quiet and coming
+// back. It is one JSON line per event in a private file that never grows past a size cap.
 package events
 
 import (
@@ -24,11 +24,9 @@ import (
 type Kind string
 
 const (
-	Motion     Kind = "motion"
-	Offline    Kind = "offline"
-	Online     Kind = "online"
-	RouterDown Kind = "router_down"
-	RouterUp   Kind = "router_up"
+	Motion  Kind = "motion"
+	Offline Kind = "offline"
+	Online  Kind = "online"
 	// DiskLow means recording stopped because the state folder's drive is nearly full; DiskOK that it resumed.
 	DiskLow Kind = "disk_low"
 	DiskOK  Kind = "disk_ok"
@@ -43,14 +41,18 @@ const (
 )
 
 // Kinds lists every kind, in a fixed order.
-var Kinds = []Kind{Motion, Offline, Online, RouterDown, RouterUp, DiskLow, DiskOK, RecordingProblem, RecordingOK,
+var Kinds = []Kind{Motion, Offline, Online, DiskLow, DiskOK, RecordingProblem, RecordingOK,
 	CameraAdded, CameraChanged, CameraRemoved}
 
 // Valid reports whether k is one of the known kinds.
 func (k Kind) Valid() bool { return slices.Contains(Kinds, k) }
 
-// Event is one thing that happened. Camera and Router are IDs from the settings file and may be empty. Detail is
-// meant for the owner (it may give a cause in technical words) and is shown to admins only.
+// retiredKinds are kinds an earlier version recorded and this one no longer does. Events of these kinds already in
+// the file are kept and served; no new one can be added and no query can ask for them.
+var retiredKinds = []Kind{"router_down", "router_up"}
+
+// Event is one thing that happened. Camera is the camera's id and may be empty. Detail is meant for the owner (it
+// may give a cause in technical words) and is shown to admins only.
 type Event struct {
 	ID     uint64    `json:"id"`
 	Time   time.Time `json:"time"`
@@ -59,7 +61,6 @@ type Event struct {
 	// CameraName is the camera's name when an admin added, changed or removed it, so the event can still be read
 	// after the camera has left the list. Unlike Detail it is not private.
 	CameraName string `json:"cameraName,omitempty"`
-	Router     string `json:"router,omitempty"`
 	Detail     string `json:"detail,omitempty"`
 	// End is when an event that lasts, such as motion, finished; nil while it goes on or for instant events.
 	End *time.Time `json:"end,omitempty"`
@@ -83,43 +84,22 @@ type Query struct {
 	Before uint64
 }
 
-// Unresolved reads, from the events kept, what was still wrong when the app last stopped: each camera whose latest
-// offline, online, router_down or router_up event (its own, or its router's) says it is offline, with the time of
-// that event, and each router whose latest router event is router_down. routers maps camera ids to router ids.
-func (s *Store) Unresolved(routers map[string]string) (offline map[string]time.Time, routersDown []string) {
+// Unresolved reads, from the events kept, which cameras were still offline when the app last stopped: each camera
+// whose latest offline or online event is offline, with the time of that event.
+func (s *Store) Unresolved() map[string]time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	latestRouter := map[string]Event{}
-	latestCamera := map[string]Event{}
+	offline := map[string]time.Time{}
 	for _, e := range s.events {
-		switch e.Kind {
-		case RouterDown, RouterUp:
-			if e.Router != "" {
-				latestRouter[e.Router] = e
-			}
-		case Offline, Online:
-			if e.Camera != "" {
-				latestCamera[e.Camera] = e
-			}
+		switch {
+		case e.Camera == "":
+		case e.Kind == Offline:
+			offline[e.Camera] = e.Time
+		case e.Kind == Online:
+			delete(offline, e.Camera)
 		}
 	}
-	offline = map[string]time.Time{}
-	for cam, router := range routers {
-		last, ok := latestCamera[cam]
-		if r, rok := latestRouter[router]; rok && router != "" && (!ok || r.ID > last.ID) {
-			last, ok = r, true
-		}
-		if ok && (last.Kind == Offline || last.Kind == RouterDown) {
-			offline[cam] = last.Time
-		}
-	}
-	for id, e := range latestRouter {
-		if e.Kind == RouterDown {
-			routersDown = append(routersDown, id)
-		}
-	}
-	slices.Sort(routersDown)
-	return offline, routersDown
+	return offline
 }
 
 // Store is the event file and an in-memory copy of it. It is safe for concurrent use.
@@ -181,7 +161,7 @@ func OpenLogged(path string, maxBytes int64, loc *time.Location, logf func(forma
 			continue
 		}
 		var e Event
-		if json.Unmarshal(line, &e) != nil || e.ID == 0 || !e.Kind.Valid() {
+		if json.Unmarshal(line, &e) != nil || e.ID == 0 || !e.Kind.Valid() && !slices.Contains(retiredKinds, e.Kind) {
 			skipped++
 			for _, m := range idInLine.FindAllSubmatch(line, -1) {
 				if n, err := strconv.ParseUint(string(m[1]), 10, 64); err == nil && n >= s.nextID {

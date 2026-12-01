@@ -154,11 +154,7 @@ func Run(envPath string, logger *log.Logger) (failure error) {
 		return fmt.Errorf("ending motion events left open by the last run: %w", err)
 	}
 	list, err := roster.Open(roster.Options{
-		Path:          filepath.Join(cfg.StateDir, "cameras.json"),
-		Listed:        cfg.Cameras,
-		ListedProblem: cfg.CamerasProblem,
-		StillListed:   cfg.CamerasListed,
-		Routers:       cfg.Routers,
+		Path: filepath.Join(cfg.StateDir, "cameras.json"),
 		Taken: func(id string) bool {
 			_, err := os.Lstat(filepath.Join(cfg.StateDir, "recordings", id))
 			return err == nil
@@ -258,14 +254,7 @@ func Run(envPath string, logger *log.Logger) (failure error) {
 	if err != nil {
 		return err
 	}
-	cameraRouters := map[string]string{}
-	for _, c := range cfg.Cameras {
-		cameraRouters[c.ID] = c.Router
-	}
-	track.Seed(history.Unresolved(cameraRouters))
-	for _, r := range track.CheckRouters(ctx) {
-		logger.Printf("argus: warning: %s (%s) did not answer on port 80, 443 or 53, so it is not used to tell a router problem from camera problems", r.Name, r.IP)
-	}
+	track.Seed(history.Unresolved())
 	if !following {
 		logger.Printf("argus: cameras are used at their fixed addresses (following a camera to a new address needs the home-network check, HOME_GATEWAY_MAC)")
 	}

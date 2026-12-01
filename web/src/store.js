@@ -155,32 +155,6 @@ export function statusLine(cameras, showing = null, { reachable = true, atHome =
 }
 
 /**
- * The routers that look down: either the latest router event says so, or two or more cameras behind it are all offline.
- * Returns [{id, name, cameras: [ids]}] in camera order.
- */
-export function routerProblems(cameras, events = []) {
-  const groups = new Map();
-  for (const c of cameras) {
-    if (!c.router) continue;
-    const g = groups.get(c.router.id) || { id: c.router.id, name: c.router.name || 'router', cams: [] };
-    g.cams.push(c);
-    groups.set(c.router.id, g);
-  }
-  const latest = new Map();
-  for (const e of events) {
-    if ((e.kind === 'router_down' || e.kind === 'router_up') && e.router && !latest.has(e.router)) latest.set(e.router, e.kind);
-  }
-  const out = [];
-  for (const g of groups.values()) {
-    const allOff = g.cams.every((c) => c.state === 'offline');
-    const said = latest.get(g.id);
-    const down = allOff && (said === 'router_down' || (said !== 'router_up' && g.cams.length >= 2));
-    if (down) out.push({ id: g.id, name: g.name, cameras: g.cams.map((c) => c.id) });
-  }
-  return out;
-}
-
-/**
  * Merges a fresh event page into what is shown. While `hold` is set (a row in the list has focus), the shown list stays
  * as it is and newer events wait in `newEvents`, so nothing moves under the focused row.
  */
@@ -199,7 +173,7 @@ export function newEventsLabel(n) {
 export const FILTERS = {
   all: null,
   motion: ['motion'],
-  offline: ['offline', 'online', 'router_down', 'router_up'],
+  offline: ['offline', 'online'],
 };
 
 /** The events a filter keeps. */
@@ -259,7 +233,6 @@ export function eventWords(event, cameras, events = [], listKnown) {
   const gone = cam ? '' : goneName(event, events);
   const removed = !cam && cameraRemoved(cameras, event.camera, listKnown);
   const camName = cam ? cam.name : removed ? (gone ? `${gone} (removed)` : 'Removed camera') : gone || (event.camera ? 'Camera' : '');
-  const routerName = (cameras.find((c) => c.router && c.router.id === event.router) || {}).router?.name || 'Router';
   const t = formatTime(event.time);
   switch (event.kind) {
     case 'motion':
@@ -270,10 +243,6 @@ export function eventWords(event, cameras, events = [], listKnown) {
       const ms = offlineLength(events, event);
       return { title: camName || 'A camera', sub: ms === null ? `Back online · ${t}` : `Back online · ${t} · Offline for ${formatDuration(ms)}` };
     }
-    case 'router_down':
-      return { title: routerName, sub: `Wi-Fi down · ${t}` };
-    case 'router_up':
-      return { title: routerName, sub: `Wi-Fi back · ${t}` };
     case 'disk_low':
       return { title: 'Storage', sub: `Recording stopped: disk full · ${t}` };
     case 'disk_ok':
@@ -368,7 +337,7 @@ export function cameraSwitchChange(settings, id, key, value) {
   return { cameras: { [id]: entry } };
 }
 
-/** Every leaf of a change as [path, value], for example ["problems.routerDown", false]. */
+/** Every leaf of a change as [path, value], for example ["problems.cameraOffline", false]. */
 export function leaves(change, prefix = '') {
   const out = [];
   for (const [k, v] of Object.entries(change || {})) {

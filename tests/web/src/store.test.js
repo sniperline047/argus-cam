@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as s from '../../../web/src/store.js';
 import { resolve, tabsFor } from '../../../web/src/router.js';
 
-const cam = (id, state, router) => ({ id, name: id, state, router: router ? { id: router, name: `${router} router` } : null });
+const cam = (id, state) => ({ id, name: id, state });
 
 test('store notifies only on real changes', () => {
   const st = s.createStore({ a: 1 });
@@ -35,16 +35,6 @@ test('statusLine', () => {
   assert.equal(s.statusLine([cam('a', 'offline')]).text, 'Camera offline');
 });
 
-test('routerProblems: two offline cameras behind one router, or the router event, mean the router is down', () => {
-  const cams = [cam('a', 'offline', 'r1'), cam('b', 'offline', 'r1'), cam('c', 'live', 'r2')];
-  assert.deepEqual(s.routerProblems(cams), [{ id: 'r1', name: 'r1 router', cameras: ['a', 'b'] }]);
-  assert.deepEqual(s.routerProblems(cams, [{ kind: 'router_up', router: 'r1' }]), []);
-  const single = [cam('a', 'offline', 'r1')];
-  assert.deepEqual(s.routerProblems(single), []);
-  assert.equal(s.routerProblems(single, [{ kind: 'router_down', router: 'r1' }]).length, 1);
-  assert.deepEqual(s.routerProblems([cam('a', 'offline', 'r1'), cam('b', 'live', 'r1')], [{ kind: 'router_down', router: 'r1' }]), []);
-});
-
 test('mergeEvents holds the list still while a row has focus', () => {
   const shown = [{ id: 5 }, { id: 4 }];
   const incoming = [{ id: 7 }, { id: 6 }, { id: 5 }, { id: 4 }];
@@ -59,16 +49,17 @@ test('filters and day groups', () => {
   const ev = [
     { id: 3, kind: 'motion', time: new Date(2026, 10, 30, 21).toISOString() },
     { id: 2, kind: 'offline', time: new Date(2026, 10, 30, 9).toISOString() },
-    { id: 1, kind: 'router_down', time: new Date(2026, 10, 29, 9).toISOString() },
+    { id: 1, kind: 'online', time: new Date(2026, 10, 29, 9).toISOString() },
+    { id: 0, kind: 'router_down', time: new Date(2026, 10, 29, 8).toISOString() },
   ];
   assert.deepEqual(s.filterEvents(ev, 'motion').map((e) => e.id), [3]);
-  assert.deepEqual(s.filterEvents(ev, 'offline').map((e) => e.id), [2, 1]);
-  assert.equal(s.filterEvents(ev, 'all').length, 3);
-  assert.deepEqual(s.groupByDay(ev).map((g) => [g.day, g.events.length]), [['2026-11-30', 2], ['2026-11-29', 1]]);
+  assert.deepEqual(s.filterEvents(ev, 'offline').map((e) => e.id), [2, 1], 'an event of a kind that no longer exists is not a camera going offline');
+  assert.equal(s.filterEvents(ev, 'all').length, 4, 'but it still shows under All');
+  assert.deepEqual(s.groupByDay(ev).map((g) => [g.day, g.events.length]), [['2026-11-30', 2], ['2026-11-29', 2]]);
 });
 
 test('eventWords uses the agreed wording', () => {
-  const cams = [{ id: 'cam1', name: 'Patio', router: { id: 'r1', name: 'Garden router' } }];
+  const cams = [{ id: 'cam1', name: 'Patio' }];
   const t = (h, m) => new Date(2026, 10, 30, h, m).toISOString();
   const online = { id: 2, kind: 'online', camera: 'cam1', time: t(15, 25) };
   const offline = { id: 1, kind: 'offline', camera: 'cam1', time: t(15, 5) };
@@ -78,8 +69,6 @@ test('eventWords uses the agreed wording', () => {
   assert.deepEqual(s.eventWords(offline, cams, list), { title: 'Patio', sub: 'Offline · 3:05 pm' });
   assert.equal(s.eventWords(online, cams, list).sub, 'Back online · 3:25 pm · Offline for 20 minutes');
   assert.equal(s.eventWords({ ...online, id: 9 }, cams, [{ ...online, id: 9 }]).sub, 'Back online · 3:25 pm');
-  assert.deepEqual(s.eventWords({ kind: 'router_down', router: 'r1', time: t(9, 10) }, cams), { title: 'Garden router', sub: 'Wi-Fi down · 9:10 am' });
-  assert.equal(s.eventWords({ kind: 'router_up', router: 'r1', time: t(9, 40) }, cams).sub, 'Wi-Fi back · 9:40 am');
   assert.deepEqual(s.eventWords({ kind: 'disk_low', time: t(9, 10) }, cams), { title: 'Storage', sub: 'Recording stopped: disk full · 9:10 am' });
   assert.deepEqual(s.eventWords({ kind: 'recording_problem', camera: 'cam1', time: t(9, 10) }, cams), { title: 'Patio', sub: 'Not recording · 9:10 am' });
   assert.equal(s.eventWords({ kind: 'recording_ok', camera: 'cam1', time: t(9, 10) }, cams).sub, 'Recording again · 9:10 am');
@@ -91,7 +80,21 @@ test('eventTarget: a recorded motion opens Recordings; offline and back online o
   assert.deepEqual(s.eventTarget({ kind: 'offline', camera: 'cam2', time }), { name: 'camera', id: 'cam2', query: {} });
   assert.deepEqual(s.eventTarget({ kind: 'online', camera: 'cam2', time }), { name: 'camera', id: 'cam2', query: {} });
   assert.equal(s.eventTarget({ kind: 'disk_low', time }), null);
-  assert.equal(s.eventTarget({ kind: 'router_down', router: 'r', time }), null);
+  assert.equal(s.eventTarget({ kind: 'router_down', router: 'r', time }), null, 'an event of a kind that no longer exists leads nowhere');
+});
+
+test('an event of a kind the page does not know, such as one from an earlier version, gets generic words', () => {
+  const cams = [{ id: 'cam1', name: 'Patio' }];
+  const time = new Date(2026, 10, 1, 10, 2).toISOString();
+  for (const kind of ['router_down', 'router_up', 'something_new']) {
+    assert.deepEqual(s.eventWords({ id: 3, kind, router: 'router1', time }, cams), { title: 'Argus', sub: '10:02 am' }, kind);
+    assert.deepEqual(s.eventWords({ id: 3, kind, camera: 'cam1', time }, cams), { title: 'Patio', sub: '10:02 am' }, `${kind} about a camera`);
+    assert.equal(s.eventTarget({ id: 3, kind, camera: 'cam1', time }, cams, true), null, kind);
+    assert.equal(s.eventHasRecording({ id: 3, kind, time }), false, kind);
+  }
+  const list = [{ id: 4, kind: 'router_up', time }, { id: 3, kind: 'router_down', time }, { id: 2, kind: 'offline', camera: 'cam1', time }];
+  assert.deepEqual(s.groupByDay(list).map((g) => g.events.length), [3]);
+  assert.deepEqual(s.filterEvents(list, 'all').map((e) => e.id), [4, 3, 2]);
 });
 
 test('groupDevices and the admin-only waiting badge', () => {
@@ -291,7 +294,7 @@ test('camerasPatch handles an empty or odd answer', () => {
 
 test('names with markup, quotes, right-to-left marks and great length stay plain text', () => {
   const nasty = ['<img src=x onerror=alert(1)>', '"><script>alert(1)</script>', "O'Brien's \"patio\"", '‮gnp.exe', 'كاميرا الحديقة', '&lt;b&gt;', 'x'.repeat(5000)];
-  const cams = nasty.map((name, i) => ({ id: `cam${i + 1}`, name, state: 'offline', router: { id: 'r1', name } }));
+  const cams = nasty.map((name, i) => ({ id: `cam${i + 1}`, name, state: 'offline' }));
   const patched = s.camerasPatch(s.initialState(), { cameras: cams }).cameras;
   patched.forEach((c, i) => {
     const want = nasty[i].trim().length > 20 ? `${nasty[i].trim().slice(0, 19)}…` : nasty[i].trim();
@@ -301,15 +304,11 @@ test('names with markup, quotes, right-to-left marks and great length stay plain
     const words = s.eventWords({ kind: 'offline', camera: c.id, time: new Date(2026, 10, 30, 21, 10).toISOString() }, patched);
     assert.equal(words.title, c.name);
     assert.equal(words.sub, 'Offline · 9:10 pm');
-    const router = s.eventWords({ kind: 'router_down', router: 'r1', time: new Date(2026, 10, 30, 21, 10).toISOString() }, patched);
-    assert.equal(router.title, nasty[0]);
   }
   const groups = s.groupDevices(nasty.map((name, i) => ({ id: `d${i}`, name, role: 'pending', code: '<b>1</b>' })));
   assert.equal(groups.waiting.length, nasty.length);
   assert.equal(groups.waiting[0].name, nasty[0]);
   assert.equal(groups.waiting[0].code, '<b>1</b>');
-  const problems = s.routerProblems(patched);
-  assert.equal(problems[0].name, nasty[0]);
 });
 
 test('cameraName never cuts a character in half', () => {
@@ -329,7 +328,6 @@ test('eventWords for every kind with missing parts never says undefined', () => 
       assert.ok(w.title.length > 0, `${kind} has no title`);
     }
   }
-  assert.equal(s.eventWords({ kind: 'router_up', router: 'r9', time: t }, []).title, 'Router');
 });
 
 test('back online says how long the camera was away, from older events of that camera only', () => {
@@ -426,9 +424,9 @@ test('away from home every screen says the same one thing, in plain words', () =
   assert.match(s.awayWords('recordings').detail, /still watch what was recorded before/);
 });
 
-test('away from home the camera list claims nothing: no camera counted live or offline, no Wi-Fi blamed', () => {
+test('away from home the camera list claims nothing: no camera counted live or offline', () => {
   const state = s.initialState();
-  const home = { atHome: true, cameras: [{ id: 'a', name: 'Patio', state: 'live', router: { id: 'r', name: 'Garden' } }, { id: 'b', name: 'Cabin', state: 'offline', router: { id: 'r', name: 'Garden' } }] };
+  const home = { atHome: true, cameras: [{ id: 'a', name: 'Patio', state: 'live' }, { id: 'b', name: 'Cabin', state: 'offline' }] };
   const away = { atHome: false, cameras: home.cameras.map((c) => ({ ...c, state: 'away' })) };
 
   const gone = { ...state, ...s.camerasPatch(state, away) };
@@ -437,7 +435,6 @@ test('away from home the camera list claims nothing: no camera counted live or o
   assert.deepEqual(s.statusLine(gone.cameras, null, { atHome: gone.atHome }), { text: '', kind: 'none', offline: [] });
   assert.deepEqual(s.statusLine(gone.cameras), { text: '', kind: 'none', offline: [] }, 'the states alone are enough');
   assert.deepEqual(s.statusLine(home.cameras, new Set(['a']), { atHome: false }), { text: '', kind: 'none', offline: [] }, 'even an old list with a picture set');
-  assert.deepEqual(s.routerProblems(gone.cameras, [{ id: 1, kind: 'router_down', router: 'r' }]), [], 'nothing is known about the Wi-Fi either');
 
   const back = { ...gone, ...s.camerasPatch(gone, home) };
   assert.equal(back.atHome, true, 'the next answer from home is enough: no reload');

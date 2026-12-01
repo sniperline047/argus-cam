@@ -20,21 +20,11 @@ import (
 
 // Camera is one camera. MAC is its factory-set network ID, lower case with colons; when set, the app follows the
 // camera to whatever address it currently has.
-// Router is the ID ("router<n>") of the router listed as ROUTER_n_* that the camera hangs off, or empty.
 type Camera struct {
-	ID     string
-	Name   string
-	IP     string
-	MAC    string
-	TuyaID string
-	Router string
-}
-
-// Router is one router or access point the cameras hang off, listed as ROUTER_n_NAME and ROUTER_n_IP.
-type Router struct {
 	ID   string
 	Name string
 	IP   string
+	MAC  string
 }
 
 // Alert sender names accepted by ALERT_SENDER.
@@ -69,14 +59,10 @@ func (a Alerts) Senders() []string {
 // PTZ_ENABLED=false, and then the app never asks a camera to pan or tilt. LocalHosts are the names the local page
 // accepts when it listens on a unix socket. LogFile, when set, receives the log instead of standard error.
 //
-// Cameras holds the cameras listed as CAMERA_n_* in the settings file. They are optional and only a starting list:
-// the app copies them into its own camera list (cameras.json in the state folder) on its first start and puts that
-// list here from then on. CamerasListed says whether the file has any such line, and CamerasProblem what is wrong
-// with them, which only matters while they still have to be copied.
+// Cameras is not read from the settings file: Load leaves it empty, and the app puts its own camera list
+// (cameras.json in the state folder) here once that is open.
 type Config struct {
 	Cameras        []Camera
-	CamerasListed  bool
-	CamerasProblem error
 	Username       string
 	Password       string
 	RTSPPort       int
@@ -94,7 +80,6 @@ type Config struct {
 	LocalHosts     []string
 	LogFile        string
 	LogMaxMB       int
-	Routers        []Router
 	Alerts         Alerts
 	EventsMaxMB    int
 	// TimeZone is TIME_ZONE as written (empty for the system's zone); Location is that zone, used for every
@@ -304,20 +289,6 @@ func Load(path string) (*Config, error) {
 	if cfg.Alerts, err = alerts(vals); err != nil {
 		return nil, err
 	}
-	for n := 1; ; n++ {
-		ip := vals[fmt.Sprintf("ROUTER_%d_IP", n)]
-		if ip == "" {
-			break
-		}
-		if net.ParseIP(ip) == nil {
-			return nil, fmt.Errorf("settings file: ROUTER_%d_IP %q is not an address", n, ip)
-		}
-		name := vals[fmt.Sprintf("ROUTER_%d_NAME", n)]
-		if name == "" {
-			name = fmt.Sprintf("Router %d", n)
-		}
-		cfg.Routers = append(cfg.Routers, Router{ID: fmt.Sprintf("router%d", n), Name: name, IP: ip})
-	}
 	if cfg.RecordStream = vals["RECORD_STREAM"]; cfg.RecordStream == "" {
 		cfg.RecordStream = "sd"
 	}
@@ -345,9 +316,6 @@ func Load(path string) (*Config, error) {
 	if cfg.Maintenance, err = maintenance(vals); err != nil {
 		return nil, err
 	}
-	if err := gaps(vals, "ROUTER", len(cfg.Routers)); err != nil {
-		return nil, err
-	}
 	cfg.Location, cfg.TimeZone = time.Local, vals["TIME_ZONE"]
 	if cfg.TimeZone != "" {
 		if cfg.Location, err = time.LoadLocation(cfg.TimeZone); err != nil {
@@ -371,13 +339,6 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("settings file: %s is missing", key)
 		}
 	}
-
-	cfg.Cameras, cfg.CamerasProblem = listedCameras(vals, cfg.Routers)
-	for key, val := range vals {
-		if m := numbered.FindStringSubmatch(key); m != nil && m[1] == "CAMERA" && val != "" {
-			cfg.CamerasListed = true
-		}
-	}
 	return cfg, nil
 }
 
@@ -386,50 +347,6 @@ const (
 	MaxMegabytes       = 1024
 	MaxEventsMegabytes = 50
 )
-
-// listedCameras reads the CAMERA_n_* lines. They are only a starting list: the app copies them into its own camera
-// list the first time it starts and does not read them again.
-func listedCameras(vals map[string]string, routers []Router) ([]Camera, error) {
-	var out []Camera
-	for n := 1; ; n++ {
-		ip := vals[fmt.Sprintf("CAMERA_%d_IP", n)]
-		if ip == "" {
-			break
-		}
-		name := vals[fmt.Sprintf("CAMERA_%d_NAME", n)]
-		if name == "" {
-			name = fmt.Sprintf("Camera %d", n)
-		}
-		mac := ""
-		if raw := vals[fmt.Sprintf("CAMERA_%d_MAC", n)]; raw != "" {
-			hw, err := net.ParseMAC(raw)
-			if err != nil || len(hw) != 6 {
-				return nil, fmt.Errorf("settings file: CAMERA_%d_MAC %q is not a hardware address", n, raw)
-			}
-			mac = hw.String()
-		}
-		router := ""
-		if raw := vals[fmt.Sprintf("CAMERA_%d_ROUTER", n)]; raw != "" {
-			r, err := strconv.Atoi(raw)
-			if err != nil || r < 1 || r > len(routers) {
-				return nil, fmt.Errorf("settings file: CAMERA_%d_ROUTER is %q, but there is no ROUTER_%s_IP", n, raw, raw)
-			}
-			router = routers[r-1].ID
-		}
-		out = append(out, Camera{
-			ID:     fmt.Sprintf("cam%d", n),
-			Name:   name,
-			IP:     ip,
-			MAC:    mac,
-			TuyaID: vals[fmt.Sprintf("CAMERA_%d_TUYA_ID", n)],
-			Router: router,
-		})
-	}
-	if err := gaps(vals, "CAMERA", len(out)); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
 
 func megabytes(vals map[string]string, key string, def, max int) (int, error) {
 	raw := vals[key]
@@ -444,33 +361,6 @@ func megabytes(vals map[string]string, key string, def, max int) (int, error) {
 }
 
 var ntfyTopic = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
-var numbered = regexp.MustCompile(`^(CAMERA|ROUTER)_(\d+)_([A-Z_]+)$`)
-
-// gaps refuses numbered keys past the end of a list, which happen when the numbering skips a number or an entry
-// has no address, so nothing is silently ignored.
-func gaps(vals map[string]string, kind string, count int) error {
-	var bad []int
-	for key, val := range vals {
-		m := numbered.FindStringSubmatch(key)
-		if m == nil || m[1] != kind || val == "" {
-			continue
-		}
-		n, _ := strconv.Atoi(m[2])
-		if n > count {
-			bad = append(bad, n)
-		}
-	}
-	if len(bad) == 0 {
-		return nil
-	}
-	slices.Sort(bad)
-	n := bad[0]
-	if vals[fmt.Sprintf("%s_%d_IP", kind, n)] == "" {
-		return fmt.Errorf("settings file: %s_%d has settings but no %s_%d_IP", kind, n, kind, n)
-	}
-	return fmt.Errorf("settings file: %s_%d_IP is set, but %s_%d_IP is missing; number them 1, 2, 3 with no gaps", kind, n, kind, count+1)
-}
 
 // SystemZoneName finds the IANA name of the system's time zone: the TZ variable if it names a zone, else the
 // target of /etc/localtime. It reports false when neither gives a name that loads.

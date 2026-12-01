@@ -252,7 +252,6 @@ type network struct {
 func (n *network) options(cfg *config.Config, follow bool, logf func(string, ...any)) cameras.Options {
 	return cameras.Options{
 		Config: cfg, Home: home(true), Logf: logf, Start: noVideo, Follow: follow,
-		Reach:    func(context.Context, string) bool { return true },
 		Discover: func(context.Context) ([]string, error) { return slices.Clone(n.multicast), nil },
 		Probe: func(_ context.Context, ip string) bool {
 			n.mu.Lock()
@@ -452,7 +451,7 @@ func TestACameraOfflineBeforeARestartIsNotReportedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	since := time.Date(2026, 11, 29, 21, 0, 0, 0, time.UTC)
-	track.Seed(map[string]time.Time{"cam2": since}, nil)
+	track.Seed(map[string]time.Time{"cam2": since})
 	for range 4 {
 		track.Update(t.Context())
 	}

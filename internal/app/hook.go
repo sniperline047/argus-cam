@@ -1,7 +1,6 @@
 package app
 
 import (
-	"slices"
 	"sync"
 	"time"
 
@@ -14,24 +13,17 @@ import (
 // Notify queues an alert for an event; *alerts.Dispatcher's Notify is one.
 type Notify func(ev events.Event, title, message string) bool
 
-// ChangeRecorder returns the tracker hook: each camera or router change becomes an event in store and, when the
-// settings want it, an alert through notify. Address changes are only logged by the tracker and recorded nowhere.
-// The event's time is set before saving, so an alert still carries it when saving fails.
+// ChangeRecorder returns the tracker hook: each camera going offline or coming back becomes an event in store and,
+// when the settings want it, an alert through notify. Address changes are only logged by the tracker and recorded
+// nowhere. The event's time is set before saving, so an alert still carries it when saving fails.
 func ChangeRecorder(cfg *config.Config, store *events.Store, notify Notify, logf func(format string, args ...any)) func(cameras.Change) {
 	return func(c cameras.Change) {
 		ev := events.Event{Time: time.Now()}
-		if !c.Since.IsZero() {
-			ev.Time = c.Since
-		}
 		switch c.Kind {
 		case cameras.WentQuiet:
-			ev.Kind, ev.Camera, ev.Router, ev.Detail = events.Offline, c.Camera.ID, c.Camera.Router, c.Camera.Name+" is offline"
+			ev.Kind, ev.Camera, ev.Detail = events.Offline, c.Camera.ID, c.Camera.Name+" is offline"
 		case cameras.CameBack:
-			ev.Kind, ev.Camera, ev.Router, ev.Detail = events.Online, c.Camera.ID, c.Camera.Router, c.Camera.Name+" is back online"
-		case cameras.RouterDown:
-			ev.Kind, ev.Router, ev.Detail = events.RouterDown, c.Router.ID, c.Router.Name+" is not answering, so its cameras are offline"
-		case cameras.RouterUp:
-			ev.Kind, ev.Router, ev.Detail = events.RouterUp, c.Router.ID, c.Router.Name+" is answering again"
+			ev.Kind, ev.Camera, ev.Detail = events.Online, c.Camera.ID, c.Camera.Name+" is back online"
 		default:
 			return
 		}
@@ -40,18 +32,7 @@ func ChangeRecorder(cfg *config.Config, store *events.Store, notify Notify, logf
 			logf("argus: %v", err)
 			saved = ev
 		}
-		var behind []string
-		for _, cam := range c.Cameras {
-			behind = append(behind, cam.Name)
-		}
-		title, message := alerts.Describe(saved, c.Camera.Name, c.Router.Name, behind)
-		if c.Kind == cameras.RouterUp {
-			var still []string
-			for _, s := range c.StillOffline {
-				still = append(still, s.Name)
-			}
-			title, message = alerts.DescribeRouterUp(c.Router.Name, len(c.Cameras), still)
-		}
+		title, message := alerts.Describe(saved, c.Camera.Name)
 		notify(saved, title, message)
 	}
 }
@@ -90,25 +71,12 @@ func Queued(hook func(cameras.Change)) (handOver func(cameras.Change), run func(
 	return handOver, run, finish
 }
 
-// Renamed returns hook with every camera in a change given its effective name from names (camera id to name), so
+// Renamed returns hook with the camera in a change given its effective name from names (camera id to name), so
 // events and alerts use the names the owner chose.
 func Renamed(hook func(cameras.Change), names func() map[string]string) func(cameras.Change) {
 	return func(c cameras.Change) {
-		n := names()
-		fix := func(cam config.Camera) config.Camera {
-			if name, ok := n[cam.ID]; ok {
-				cam.Name = name
-			}
-			return cam
-		}
-		c.Camera = fix(c.Camera)
-		c.Cameras = slices.Clone(c.Cameras)
-		for i := range c.Cameras {
-			c.Cameras[i] = fix(c.Cameras[i])
-		}
-		c.StillOffline = slices.Clone(c.StillOffline)
-		for i := range c.StillOffline {
-			c.StillOffline[i] = fix(c.StillOffline[i])
+		if name, ok := names()[c.Camera.ID]; ok {
+			c.Camera.Name = name
 		}
 		hook(c)
 	}

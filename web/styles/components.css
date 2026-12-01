@@ -1196,7 +1196,6 @@ hc-camera-tile {
 }
 
 .event-row[data-kind="offline"] .event-thumb,
-.event-row[data-kind="router_down"] .event-thumb,
 .event-row[data-kind="disk_low"] .event-thumb,
 .event-row[data-kind="recording_problem"] .event-thumb {
   color: var(--warning);

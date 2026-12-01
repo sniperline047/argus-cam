@@ -27,13 +27,12 @@ func TestChangeRecorder(t *testing.T) {
 	}
 	record := app.ChangeRecorder(&config.Config{}, store, notify, func(string, ...any) {})
 
-	patio := config.Camera{ID: "cam1", Name: "Patio", Router: "router1"}
-	cabin := config.Camera{ID: "cam2", Name: "Cabin", Router: "router1"}
-	router := config.Router{ID: "router1", Name: "Garden router"}
+	patio := config.Camera{ID: "cam1", Name: "Patio"}
+	cabin := config.Camera{ID: "cam2", Name: "Cabin"}
 	record(cameras.Change{Kind: cameras.WentQuiet, Camera: patio})
+	record(cameras.Change{Kind: cameras.WentQuiet, Camera: cabin})
 	record(cameras.Change{Kind: cameras.CameBack, Camera: patio})
-	record(cameras.Change{Kind: cameras.RouterDown, Router: router, Cameras: []config.Camera{patio, cabin}})
-	record(cameras.Change{Kind: cameras.RouterUp, Router: router, Cameras: []config.Camera{patio}})
+	record(cameras.Change{Kind: cameras.CameBack, Camera: cabin})
 	record(cameras.Change{Kind: cameras.NewAddress, Camera: patio})
 
 	got, err := store.Query(events.Query{})
@@ -41,26 +40,26 @@ func TestChangeRecorder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 4 {
-		t.Fatalf("recorded %d events, want 4 (an address change is not an event)", len(got))
+		t.Fatalf("recorded %d events, want 4: one for each camera going offline and coming back (an address change is not an event)", len(got))
 	}
 	want := []struct {
-		kind           events.Kind
-		camera, router string
+		kind   events.Kind
+		camera string
 	}{
-		{events.RouterUp, "", "router1"},
-		{events.RouterDown, "", "router1"},
-		{events.Online, "cam1", "router1"},
-		{events.Offline, "cam1", "router1"},
+		{events.Online, "cam2"},
+		{events.Online, "cam1"},
+		{events.Offline, "cam2"},
+		{events.Offline, "cam1"},
 	}
 	for i, w := range want {
-		if got[i].Kind != w.kind || got[i].Camera != w.camera || got[i].Router != w.router || got[i].Detail == "" {
-			t.Errorf("event %d = %+v, want %s camera %q router %q with a detail", i, got[i], w.kind, w.camera, w.router)
+		if got[i].Kind != w.kind || got[i].Camera != w.camera || got[i].Detail == "" {
+			t.Errorf("event %d = %+v, want %s camera %q with a detail", i, got[i], w.kind, w.camera)
 		}
 	}
 	if len(alerts) != 4 {
 		t.Fatalf("%d alerts offered, want 4", len(alerts))
 	}
-	if !strings.Contains(alerts[0].title, "Patio") || !strings.Contains(alerts[2].message, "2 cameras") {
+	if alerts[0].title != "Patio is offline" || alerts[1].title != "Cabin is offline" || alerts[3].title != "Cabin is back online" {
 		t.Errorf("alert messages = %+v", alerts)
 	}
 }
@@ -103,29 +102,22 @@ func TestRecorderSkipsUnknownChanges(t *testing.T) {
 
 func TestRecorderOffersTheSavedEvent(t *testing.T) {
 	record, sent, _ := recorder(t, filepath.Join(t.TempDir(), "events.jsonl"))
-	patio := config.Camera{ID: "cam1", Name: "Patio", Router: "router1"}
 	shed := config.Camera{ID: "cam3", Name: "Shed"}
-	router := config.Router{ID: "router1", Name: "Garden router"}
 	record(cameras.Change{Kind: cameras.WentQuiet, Camera: shed})
-	record(cameras.Change{Kind: cameras.RouterDown, Router: router, Cameras: []config.Camera{patio}})
-	record(cameras.Change{Kind: cameras.RouterUp, Router: router, Cameras: []config.Camera{patio}})
+	record(cameras.Change{Kind: cameras.CameBack, Camera: shed})
 
-	if len(*sent) != 3 {
-		t.Fatalf("%d alerts offered, want 3", len(*sent))
+	if len(*sent) != 2 {
+		t.Fatalf("%d alerts offered, want 2", len(*sent))
 	}
 	first := (*sent)[0]
-	if first.ev.ID != 1 || first.ev.Time.IsZero() || first.ev.Camera != "cam3" || first.ev.Router != "" {
-		t.Errorf("offered event = %+v, want the saved one with its id and time, and no router", first.ev)
+	if first.ev.ID != 1 || first.ev.Time.IsZero() || first.ev.Camera != "cam3" {
+		t.Errorf("offered event = %+v, want the saved one with its id and time", first.ev)
 	}
 	if first.title != "Shed is offline" || first.message != "Check that it is plugged in and its light is on." {
 		t.Errorf("quiet camera alert = %q / %q", first.title, first.message)
 	}
-	down := (*sent)[1]
-	if down.title != "Garden router Wi-Fi is down" || down.message != "1 camera offline: Patio." || down.ev.Camera != "" {
-		t.Errorf("router alert = %q, event %+v", down.message, down.ev)
-	}
-	if up := (*sent)[2]; up.title != "Garden router Wi-Fi is back" || up.ev.Kind != events.RouterUp || up.ev.ID != 3 {
-		t.Errorf("router back alert = %+v", up)
+	if back := (*sent)[1]; back.title != "Shed is back online" || back.ev.Kind != events.Online || back.ev.ID != 2 {
+		t.Errorf("camera back alert = %+v", back)
 	}
 }
 
@@ -153,14 +145,13 @@ func TestRenamedUsesTheOwnersNames(t *testing.T) {
 	hook := app.Renamed(func(c cameras.Change) { got = c }, func() map[string]string {
 		return map[string]string{"cam1": "Front door", "cam2": "Garden"}
 	})
-	in := cameras.Change{Kind: cameras.RouterUp, Camera: config.Camera{ID: "cam1", Name: "Patio"},
-		Cameras: []config.Camera{{ID: "cam2", Name: "Cabin"}}, StillOffline: []config.Camera{{ID: "cam1", Name: "Patio"}}}
-	hook(in)
-	if got.Camera.Name != "Front door" || got.Cameras[0].Name != "Garden" || got.StillOffline[0].Name != "Front door" {
+	hook(cameras.Change{Kind: cameras.WentQuiet, Camera: config.Camera{ID: "cam1", Name: "Patio"}})
+	if got.Camera.Name != "Front door" || got.Kind != cameras.WentQuiet {
 		t.Errorf("renamed change = %+v", got)
 	}
-	if in.Cameras[0].Name != "Cabin" {
-		t.Error("the caller's change was modified")
+	hook(cameras.Change{Kind: cameras.CameBack, Camera: config.Camera{ID: "cam3", Name: "Shed"}})
+	if got.Camera.Name != "Shed" {
+		t.Errorf("a camera the owner did not rename = %+v, want its own name kept", got)
 	}
 }
 

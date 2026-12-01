@@ -78,7 +78,7 @@ export function wrongCamera(address) {
 
 /** One camera as an admin's `/api/cameras` lists it. */
 export function camera(n, name, extra = {}) {
-  return { id: `cam${n}`, name, sd: `cam${n}_sd`, hd: `cam${n}_hd`, state: 'live', offlineSince: null, lastSeen: null, checkedAt: null, addressKnown: true, address: `192.0.2.${10 + n}`, recording: false, recordedBytes: 0, router: null, ...extra };
+  return { id: `cam${n}`, name, sd: `cam${n}_sd`, hd: `cam${n}_hd`, state: 'live', offlineSince: null, lastSeen: null, checkedAt: null, addressKnown: true, address: `192.0.2.${10 + n}`, recording: false, recordedBytes: 0, ...extra };
 }
 
 /**

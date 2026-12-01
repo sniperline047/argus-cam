@@ -265,7 +265,7 @@ class AddCameraScreen extends SettingsForm {
       this.tile = cameraTile({ camera: cam });
       this.picture.replaceChildren(this.tile);
     }
-    this.tile.set({ camera: cam, size: 'm', atHome: s.atHome, isAdmin: true, problems: [], stream: cam.sd, interactive: false });
+    this.tile.set({ camera: cam, size: 'm', atHome: s.atHome, isAdmin: true, stream: cam.sd, interactive: false });
   }
 }
 

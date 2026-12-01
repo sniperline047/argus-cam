@@ -79,7 +79,7 @@ internal/disk        free space on the state folder's drive
 internal/dnsfix      name lookups on systems that have no /etc/resolv.conf
 internal/door        the spare way in: its settings, its Tailscale device, and passing connections to SSH
 internal/engine      runs go2rtc on a private socket and keeps track of the running copy
-internal/events      the event list (motion, offline, online, router, disk, recording problems, camera list changes)
+internal/events      the event list (motion, offline, online, disk, recording problems, camera list changes)
 internal/fmp4        reads frame sizes out of the engine's fragmented MP4 stream
 internal/listen      where the local page listens: loopback port, private socket, or off
 internal/lockbox     locks (encrypts) a clip with the owner's public key before upload, and unlocks it again
@@ -184,8 +184,7 @@ pager service.
    and `tests/web/src/store.test.js`. The existing sender tests check that a token or an address with a secret in
    it never shows up in an error or a log line; a new sender needs the same.
 
-Which events become alerts, quiet hours and the one-alert-for-a-Wi-Fi-outage rule need no changes: they are decided
-before a sender is called.
+Which events become alerts and quiet hours need no changes: they are decided before a sender is called.
 
 ## Sending it in
 

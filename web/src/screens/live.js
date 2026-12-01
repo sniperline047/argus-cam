@@ -1,8 +1,8 @@
-/** Live: every camera, the quiet status line, the Wi-Fi banner and the latest activity. Phone, tablet/laptop and TV. */
+/** Live: every camera, the quiet status line and the latest activity. Phone, tablet/laptop and TV. */
 
 import { h, icon, reconcile, setText } from '../dom.js';
 import { store, isAdmin } from '../context.js';
-import { statusLine, routerProblems, eventWords, eventTarget, recordingWords, noCamerasDetail, awayWords } from '../store.js';
+import { statusLine, eventWords, eventTarget, recordingWords, noCamerasDetail, awayWords } from '../store.js';
 import { recall, remember } from '../storage.js';
 import { formatClock, formatAgo } from '../format.js';
 import { tvArrangement, tvTileSize, wideColumns, compactTiles } from '../layout.js';
@@ -32,23 +32,6 @@ function okHint(el) {
   return 'Open';
 }
 
-/** The Wi-Fi banner for cameras that dropped together behind one router: one fact, one banner. */
-export function wifiWords(problem, cameras) {
-  const names = cameras.filter((c) => problem.cameras.includes(c.id)).map((c) => c.name);
-  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || 'Its cameras';
-  return { title: `${problem.name} Wi-Fi is down`, detail: `${list} ${names.length === 1 ? 'is' : 'are'} offline. Check the router is on.` };
-}
-
-/** A box that keeps the cameras behind one router together under its one banner. */
-function routerGroup() {
-  const b = banner('warning');
-  const tiles = h('div', { class: 'router-group-tiles' });
-  const el = h('section', { class: 'router-group', 'aria-label': 'Cameras behind a Wi-Fi router that is down' }, b, tiles);
-  el.banner = b;
-  el.tiles = tiles;
-  return el;
-}
-
 class LiveScreen extends HTMLElement {
   connectedCallback() {
     this.className = 'screen screen-live';
@@ -61,7 +44,6 @@ class LiveScreen extends HTMLElement {
     this.status = h('p', { class: 'header-status header-status-empty', role: 'status' }, this.statusDot, this.statusText, this.statusLink);
     this.clock = h('span', { class: 'live-clock tv-only' });
     this.awayBanner = banner('warning');
-    this.routerBanner = banner('warning');
     this.grid = h('div', { class: 'tile-grid' });
     this.latestRows = h('div', { class: 'card event-list' });
     this.latest = h('section', { class: 'section latest', 'aria-label': 'Latest activity' },
@@ -75,7 +57,7 @@ class LiveScreen extends HTMLElement {
     this.header = h('header', { class: 'page-header live-header' });
     this.buildHeader();
     this.body = h('div', { class: 'live-body' }, this.latest, this.grid);
-    this.append(this.header, this.awayBanner, this.routerBanner, this.body, this.hints);
+    this.append(this.header, this.awayBanner, this.body, this.hints);
     this.unsub = store.subscribe(() => this.render());
     this.grid.addEventListener('hc-view', () => this.updateStatus());
     this.tick = setInterval(() => this.onTick(), TICK_MS);
@@ -137,14 +119,6 @@ class LiveScreen extends HTMLElement {
     remember('hc.cameraCount', s.cameras.length);
     for (const sk of this.grid.querySelectorAll('.skeleton')) sk.remove();
 
-    const problems = routerProblems(s.cameras, s.events);
-    const grouped = mode !== 'tv' && problems.length > 0;
-    if (problems.length && !grouped) {
-      const w = wifiWords(problems[0], s.cameras);
-      this.routerBanner.set(w.title, w.detail);
-    } else {
-      this.routerBanner.set('');
-    }
     const away = awayWords('live');
     this.awayBanner.set(s.atHome ? '' : away.title, away.detail);
 
@@ -170,28 +144,10 @@ class LiveScreen extends HTMLElement {
       const size = mode === 'tv' ? tvTileSize(arrangement, i) : mode === 'phone' ? 's' : 'm';
       tile.classList.toggle('slot-large', mode === 'tv' && i === 0 && (arrangement === 'three' || arrangement === 'one'));
       tile.classList.toggle('tile-compact', compactTiles(mode, n));
-      tile.set({ camera: c, size, href: `#/camera/${c.id}`, atHome: s.atHome, isAdmin: admin, problems, stream: c.sd, focusKey: `tile-${c.id}`, recordingNote: noteFor(s, c) });
+      tile.set({ camera: c, size, href: `#/camera/${c.id}`, atHome: s.atHome, isAdmin: admin, stream: c.sd, focusKey: `tile-${c.id}`, recordingNote: noteFor(s, c) });
     };
-    const items = [];
-    const placed = new Set();
-    s.cameras.forEach((c, i) => {
-      const group = grouped ? problems.find((p) => p.cameras.includes(c.id)) : null;
-      if (!group) items.push({ key: c.id, camera: c, i });
-      else if (!placed.has(group.id)) {
-        placed.add(group.id);
-        items.push({ key: `router-${group.id}`, group });
-      }
-    });
-    reconcile(this.grid, items, (x) => x.key, (x) => (x.group ? routerGroup() : cameraTile({ camera: x.camera })), (el, x) => {
-      if (!x.group) {
-        setTile(el, x.camera, x.i);
-        return;
-      }
-      const w = wifiWords(x.group, s.cameras);
-      el.banner.set(w.title, w.detail);
-      const cams = s.cameras.map((c, i) => ({ c, i })).filter(({ c }) => x.group.cameras.includes(c.id));
-      reconcile(el.tiles, cams, ({ c }) => c.id, ({ c }) => cameraTile({ camera: c }), (tile, { c, i }) => setTile(tile, c, i));
-    });
+    const items = s.cameras.map((c, i) => ({ camera: c, i }));
+    reconcile(this.grid, items, (x) => x.camera.id, (x) => cameraTile({ camera: x.camera }), (tile, x) => setTile(tile, x.camera, x.i));
     this.updateStatus();
     this.renderLatest(s);
   }

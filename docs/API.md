@@ -102,8 +102,7 @@ shows, and a blocked one only its role:
     {
       "id": "cam1", "name": "Patio", "sd": "cam1_sd", "hd": "cam1_hd",
       "state": "live", "offlineSince": null, "lastSeen": "2026-11-30T03:58:00Z",
-      "checkedAt": "2026-11-30T03:58:00Z", "addressKnown": true, "recording": false,
-      "router": {"id": "router1", "name": "Garden router"}
+      "checkedAt": "2026-11-30T03:58:00Z", "addressKnown": true, "recording": false
     }
   ]
 }
@@ -140,8 +139,6 @@ shows, and a blocked one only its role:
 - `lastSeen`: the last check it answered, or `null`.
 - `addressKnown`: false when the camera's last address now belongs to another device.
 - `recording`: true while that camera is being recorded.
-- `router`: the router the camera was linked to with `CAMERA_n_ROUTER` when the camera list was first copied from
-  the settings file, or `null`. A camera added in the app has none.
 
 ### POST `/api/cameras/{id}/check`
 
@@ -351,7 +348,7 @@ Query parameters, all optional:
 ```json
 {
   "events": [
-    {"id": 12, "time": "2026-11-30T03:58:00Z", "kind": "offline", "camera": "cam2", "router": "router1", "detail": "Cabin stopped answering", "recorded": false}
+    {"id": 12, "time": "2026-11-30T03:58:00Z", "kind": "offline", "camera": "cam2", "detail": "Cabin stopped answering", "recorded": false}
   ],
   "next": 12
 }
@@ -359,20 +356,22 @@ Query parameters, all optional:
 
 Every kind there is:
 
-| Kind | What happened | `camera` | `router` |
-|---|---|---|---|
-| `motion` | a camera saw motion (has `end` once it is over) | yes | no |
-| `offline` | a camera went offline | yes | its router, if any |
-| `online` | a camera is back online | yes | its router, if any |
-| `router_down` | a router stopped answering, so every camera behind it is offline together (one event instead of one per camera; Wi-Fi down) | no | yes |
-| `router_up` | that router answers again (Wi-Fi back); cameras still offline then get their own `offline` event | no | yes |
-| `disk_low` | the drive is nearly full and deleting the oldest recordings could not make room, so recording stopped | no | no |
-| `disk_ok` | there is room on the drive again and recording started again | no | no |
-| `recording_problem` | a camera's recording failed three times in a row | yes | no |
-| `recording_ok` | that camera's recording works again | yes | no |
-| `camera_added` | an admin added a camera | yes | no |
-| `camera_changed` | an admin changed a camera's address by hand | yes | no |
-| `camera_removed` | an admin removed a camera (its recordings were deleted) | yes | no |
+| Kind | What happened | `camera` |
+|---|---|---|
+| `motion` | a camera saw motion (has `end` once it is over) | yes |
+| `offline` | a camera went offline | yes |
+| `online` | a camera is back online | yes |
+| `disk_low` | the drive is nearly full and deleting the oldest recordings could not make room, so recording stopped | no |
+| `disk_ok` | there is room on the drive again and recording started again | no |
+| `recording_problem` | a camera's recording failed three times in a row | yes |
+| `recording_ok` | that camera's recording works again | yes |
+| `camera_added` | an admin added a camera | yes |
+| `camera_changed` | an admin changed a camera's address by hand | yes |
+| `camera_removed` | an admin removed a camera (its recordings were deleted) | yes |
+
+An event list kept from an earlier version can still hold events of the kinds `router_down` and `router_up`, which
+are no longer recorded. They stay in the list with their `kind` as it was and no `camera`; asking for them with
+`kind` answers `400` like any unknown kind. Show an event of a kind you do not know with general words.
 
 The three `camera_` kinds send no alert. Their `detail` names the camera and the device that did it
 (`Garage was added by Dad's phone`). They also carry `cameraName`, the camera's name at that moment, which
@@ -389,7 +388,7 @@ Viewers get it too.
 
 A `motion` event has `end` once the movement is over (`null` or left out while it goes on, and for every other
 kind). A motion event that was still going on when the app stopped is closed when it starts again, with `end` equal
-to its `time` and `"endUnknown": true`; `endUnknown` is left out otherwise. Events are strictly newest first by id; ids only ever increase. `camera`, `router` and `detail` are left out when
+to its `time` and `"endUnknown": true`; `endUnknown` is left out otherwise. Events are strictly newest first by id; ids only ever increase. `camera` and `detail` are left out when
 empty. `next` is present only when older matching events exist; pass it as `before` to get the next page. Errors: `400` for a bad `day`, `kind`, `limit`, `before` or unknown `camera` (a removed camera is unknown; its
 events stay in the unfiltered list);
 `503 the event list is not available`.
@@ -433,9 +432,8 @@ nothing else:
 
 No `senders`, `alertSender` or `capGB`.
 
-- `problems.cameraOffline`: alerts when a camera goes offline and comes back. Cameras behind one router that drop
-  together always become one alert about that router ("Garden router Wi-Fi is down: 2 cameras offline") instead of
-  one per camera; there is no switch for that. The old `problems.routerDown` switch is gone: it is ignored when sent.
+- `problems.cameraOffline`: alerts when a camera goes offline and comes back, one for each camera. The old
+  `problems.routerDown` switch is gone: it is ignored when sent.
 - `recording.capGB` (admins only): the space all recordings together may use, in whole gigabytes (2^30 bytes),
   shared equally by the cameras (see the recordings status). Default: `RECORD_MAX_GB` from `.env`, rounded to a whole
   number of at least 1, else 20. The old `recording.keepDays` is gone: there is no time limit; it is ignored when

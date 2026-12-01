@@ -3,7 +3,7 @@
 import { h, icon, setText, setAttr } from '../dom.js';
 import { build } from '../router.js';
 
-const THUMB = { motion: 'play', offline: 'cameraOff', online: 'camera', router_down: 'wifiOff', router_up: 'router', disk_low: 'storage', disk_ok: 'storage', recording_problem: 'alert', recording_ok: 'camera', camera_added: 'camera', camera_changed: 'camera', camera_removed: 'cameraOff' };
+const THUMB = { motion: 'play', offline: 'cameraOff', online: 'camera', disk_low: 'storage', disk_ok: 'storage', recording_problem: 'alert', recording_ok: 'camera', camera_added: 'camera', camera_changed: 'camera', camera_removed: 'cameraOff' };
 
 /** Creates an event row. `row.update({event, title, sub, target, selected})` keeps the same node for focus. */
 export function eventRow() {

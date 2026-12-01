@@ -2,7 +2,7 @@
 
 import { h, icon, reconcile, setText } from '../dom.js';
 import { store, api, isAdmin, mutate } from '../context.js';
-import { routerProblems, eventWords, eventTarget, hasRecordings, awayWords } from '../store.js';
+import { eventWords, eventTarget, hasRecordings, awayWords } from '../store.js';
 import { noteFor } from './live.js';
 import { tileWords, isAway } from '../tile-state.js';
 import { formatTime, now } from '../format.js';
@@ -230,7 +230,6 @@ class CameraScreen extends HTMLElement {
     }
     if (!c) return;
     if (this.builtFor !== mode) this.build(mode);
-    const problems = routerProblems(s.cameras, s.events);
     const choice = pictureChoice(c, mode === 'tv' ? this.tvSharp : this.sharp);
     if (mode === 'tv' && !this.tvSharp) {
       this.tvSharp = true;
@@ -240,7 +239,7 @@ class CameraScreen extends HTMLElement {
     const away = isAway(c.state, s.atHome);
     const wasAway = !!this.away;
     this.away = away;
-    this.tile.set({ camera: c, size: 'l', atHome: s.atHome, isAdmin: isAdmin(), problems, stream: choice.stream, interactive: false, recordingNote: note, awayWords: awayWords('camera') });
+    this.tile.set({ camera: c, size: 'l', atHome: s.atHome, isAdmin: isAdmin(), stream: choice.stream, interactive: false, recordingNote: note, awayWords: awayWords('camera') });
     setText(this.recLine, note);
     this.recLine.hidden = !note;
     const offline = c.state === 'offline' && !away;

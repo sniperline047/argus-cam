@@ -70,24 +70,18 @@ func (s *Server) usedParts() Parts {
 	return Parts{}
 }
 
-type routerItem struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 type cameraItem struct {
-	ID           string      `json:"id"`
-	Name         string      `json:"name"`
-	SD           string      `json:"sd"`
-	HD           string      `json:"hd"`
-	State        string      `json:"state"`
-	OfflineSince *time.Time  `json:"offlineSince"`
-	LastSeen     *time.Time  `json:"lastSeen"`
-	CheckedAt    *time.Time  `json:"checkedAt"`
-	AddressKnown bool        `json:"addressKnown"`
-	Recording    bool        `json:"recording"`
-	Router       *routerItem `json:"router"`
-	Address      *string     `json:"address,omitempty"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	SD           string     `json:"sd"`
+	HD           string     `json:"hd"`
+	State        string     `json:"state"`
+	OfflineSince *time.Time `json:"offlineSince"`
+	LastSeen     *time.Time `json:"lastSeen"`
+	CheckedAt    *time.Time `json:"checkedAt"`
+	AddressKnown bool       `json:"addressKnown"`
+	Recording    bool       `json:"recording"`
+	Address      *string    `json:"address,omitempty"`
 	// RecordedBytes is the space the camera's recordings use now; for admins only.
 	RecordedBytes *int64 `json:"recordedBytes,omitempty"`
 }
@@ -120,10 +114,6 @@ func (s *Server) cameraItems(admin, home bool) []cameraItem {
 			statuses[st.ID] = st
 		}
 	}
-	routers := map[string]routerItem{}
-	for _, r := range s.cfg.Routers {
-		routers[r.ID] = routerItem{ID: r.ID, Name: r.Name}
-	}
 	out := []cameraItem{}
 	list := s.cameras()
 	for _, named := range s.orderOf(list) {
@@ -142,9 +132,6 @@ func (s *Server) cameraItems(admin, home bool) []cameraItem {
 		}
 		if rec := s.usedParts().Recorder; rec != nil {
 			item.Recording = rec.Recording(id)
-		}
-		if rt, ok := routers[c.Router]; ok {
-			item.Router = &rt
 		}
 		if admin {
 			addr := ""

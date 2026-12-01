@@ -59,15 +59,14 @@ type webhookBody struct {
 	Message string    `json:"message"`
 	Kind    string    `json:"kind"`
 	Camera  string    `json:"camera,omitempty"`
-	Router  string    `json:"router,omitempty"`
 	Time    time.Time `json:"time"`
 }
 
-// Send posts a as JSON with title, message, kind, camera, router and time.
+// Send posts a as JSON with title, message, kind, camera and time.
 func (w WebhookSender) Send(ctx context.Context, a Alert) error {
 	body, err := json.Marshal(webhookBody{
 		Title: a.Title, Message: a.Message, Kind: string(a.Event.Kind),
-		Camera: a.Event.Camera, Router: a.Event.Router, Time: a.Event.Time,
+		Camera: a.Event.Camera, Time: a.Event.Time,
 	})
 	if err != nil {
 		return fmt.Errorf("sending to the webhook: %w", err)

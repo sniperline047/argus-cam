@@ -70,6 +70,20 @@ test('the grid follows the list: a camera appears, one vanishes, the last one go
   assert.equal(by('add-camera'), null);
 });
 
+for (const mode of ['phone', 'wide', 'tv']) {
+  test(`cameras that go offline together each keep their own tile, with no banner or box around them: ${mode}`, async (t) => {
+    const hub = createHub({ cameras: [camera(1, 'Patio', { state: 'offline' }), camera(2, 'Cabin', { state: 'offline' }), camera(3, 'Garage')] });
+    const { screen, said } = await openScreen(t, LIVE, { hub, at: '#/live', mode });
+    const { store } = await import('../../../web/src/context.js');
+    store.set({ events: [{ id: 2, kind: 'router_down', router: 'router1', time: new Date().toISOString() }, { id: 1, kind: 'offline', camera: 'cam1', time: new Date().toISOString() }] });
+    await settle();
+    assert.deepEqual(tiles(screen).map((x) => x.data.camera.id), ['cam1', 'cam2', 'cam3']);
+    for (const tile of tiles(screen)) same(tile.parentNode, screen.grid, 'every tile sits in the grid itself');
+    assert.equal(screen.querySelectorAll('.router-group').length, 0);
+    assert.equal(said().some((x) => /Wi-Fi|router/i.test(x)), false, 'nothing is said about a router');
+  });
+}
+
 const LAYOUTS = {
   phone: { key: 'count', want: { 0: '0', 1: '1', 2: '2', 3: '3', 4: '4', 6: '6', 16: '16' } },
   wide: { key: 'columns', want: { 0: '2', 1: '1', 2: '2', 3: '3', 4: '2', 6: '3', 16: '4' } },

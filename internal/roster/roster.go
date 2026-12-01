@@ -1,6 +1,5 @@
 // Package roster keeps the list of cameras in a private JSON file in the state folder, so cameras are added,
-// changed and removed in the app instead of in the settings file. The first time the app starts, the cameras
-// listed in the settings file are copied in; after that the file is the only list.
+// changed and removed in the app instead of in the settings file. The file is the only list.
 package roster
 
 import (
@@ -31,20 +30,12 @@ var ErrFull = fmt.Errorf("there are already %d cameras", MaxCameras)
 // ErrUnknown is returned for a camera id that is not in the list.
 var ErrUnknown = errors.New("unknown camera")
 
-// Options describe the camera list. Path is required.
-//
-// Listed are the cameras the settings file lists, used only when there is no list yet, or the list cannot be read;
-// ListedProblem is what is wrong with those lines, and StillListed whether the settings file has any such line.
-// Routers are the routers a camera may hang off. Taken, if set, reports whether a camera id still has something
-// left on disk (recordings), so that id is skipped when a new camera is numbered.
+// Options describe the camera list. Path is required. Taken, if set, reports whether a camera id still has
+// something left on disk (recordings), so that id is skipped when a new camera is numbered.
 type Options struct {
-	Path          string
-	Listed        []config.Camera
-	ListedProblem error
-	StillListed   bool
-	Routers       []config.Router
-	Taken         func(id string) bool
-	Logf          func(format string, args ...any)
+	Path  string
+	Taken func(id string) bool
+	Logf  func(format string, args ...any)
 }
 
 // Store is the camera list. It is safe for concurrent use.
@@ -62,8 +53,6 @@ type entry struct {
 	Name       string `json:"name"`
 	Address    string `json:"address"`
 	HardwareID string `json:"hardwareId,omitempty"`
-	TuyaID     string `json:"tuyaId,omitempty"`
-	Router     string `json:"router,omitempty"`
 }
 
 type file struct {
@@ -83,10 +72,10 @@ func Number(id string) (int, bool) {
 	return n, err == nil
 }
 
-// Open loads the camera list. With no file yet, the cameras listed in the settings file are copied in under the
-// same ids and the file is written; that is refused when those lines have a mistake in them. A file that cannot be
-// read is kept aside as <path>.damaged-<time>; the cameras listed in the settings file are then used again, or none
-// when it lists none, and either way a warning is kept for Warnings, so the list is never emptied silently.
+// Open loads the camera list. With no file yet the list starts empty and the file is written. A file that cannot
+// be read is kept aside as <path>.damaged-<time> and the list starts empty, with a warning kept for Warnings, so the
+// list is never emptied silently. Keys an earlier version wrote that are no longer used are ignored, and are gone
+// the next time the list is saved.
 func Open(opt Options) (*Store, error) {
 	if opt.Logf == nil {
 		opt.Logf = func(string, ...any) {}
@@ -95,19 +84,10 @@ func Open(opt Options) (*Store, error) {
 	data, err := os.ReadFile(opt.Path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		if opt.ListedProblem != nil {
-			return nil, opt.ListedProblem
-		}
-		s.adopt(opt.Listed)
 		if err := s.saveLocked(s.cams, s.next); err != nil {
 			return nil, err
 		}
-		if len(s.cams) > 0 {
-			opt.Logf("argus: the %d %s listed in the settings file %s copied into the app's own camera list; from now on cameras are added, changed and removed in the app, and the CAMERA_ lines in the settings file are no longer read",
-				len(s.cams), plural(len(s.cams), "camera", "cameras"), plural(len(s.cams), "was", "were"))
-		} else {
-			opt.Logf("argus: there are no cameras yet; an admin can add the first one in the app")
-		}
+		opt.Logf("argus: there are no cameras yet; an admin can add the first one in the app")
 		return s, nil
 	case err != nil:
 		return nil, fmt.Errorf("reading the camera list: %w", err)
@@ -118,40 +98,20 @@ func Open(opt Options) (*Store, error) {
 		}
 		opt.Logf("argus: the camera list could be read by other users; it is now private")
 	}
-	cams, next, err := s.parse(data)
+	cams, next, err := parse(data)
 	if err == nil {
 		s.cams, s.next = cams, next
-		if opt.StillListed {
-			opt.Logf("argus: the settings file still has CAMERA_ lines; they are no longer read, because the cameras are now kept in the app. You can delete those lines")
-		}
 		return s, nil
 	}
 	kept, aerr := aside.Move(opt.Path)
 	if aerr != nil {
 		return nil, aerr
 	}
-	switch {
-	case opt.ListedProblem != nil:
-		s.warn("the camera list could not be read (%v); it was kept as %s. The cameras in the settings file could not be used either (%v), so there are no cameras now; add them again in the app",
-			err, filepath.Base(kept), opt.ListedProblem)
-	case len(opt.Listed) > 0:
-		s.adopt(opt.Listed)
-		s.warn("the camera list could not be read (%v); it was kept as %s. The %d %s listed in the settings file %s in use again; a camera added in the app since then has to be added again",
-			err, filepath.Base(kept), len(s.cams), plural(len(s.cams), "camera", "cameras"), plural(len(s.cams), "is", "are"))
-	default:
-		s.warn("the camera list could not be read (%v); it was kept as %s. There are no cameras now; add them again in the app", err, filepath.Base(kept))
-	}
+	s.warn("the camera list could not be read (%v); it was kept as %s. There are no cameras now; add them again in the app", err, filepath.Base(kept))
 	if err := s.saveLocked(s.cams, s.next); err != nil {
 		return nil, err
 	}
 	return s, nil
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 func (s *Store) warn(format string, args ...any) {
@@ -160,21 +120,8 @@ func (s *Store) warn(format string, args ...any) {
 	s.opt.Logf("argus: %s", msg)
 }
 
-// adopt takes the cameras listed in the settings file as the list, under the ids they have there.
-func (s *Store) adopt(listed []config.Camera) {
-	s.cams, s.next = nil, 1
-	for _, c := range listed {
-		n, ok := Number(c.ID)
-		if !ok || slices.ContainsFunc(s.cams, func(x config.Camera) bool { return x.ID == c.ID }) {
-			continue
-		}
-		s.cams = append(s.cams, c)
-		s.next = max(s.next, n+1)
-	}
-}
-
 // parse reads the file's contents, refusing anything that does not hold together as a camera list.
-func (s *Store) parse(data []byte) ([]config.Camera, int, error) {
+func parse(data []byte) ([]config.Camera, int, error) {
 	var f file
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(&f); err != nil {
@@ -208,12 +155,7 @@ func (s *Store) parse(data []byte) ([]config.Camera, int, error) {
 			}
 			mac = hw.String()
 		}
-		router := e.Router
-		if router != "" && !slices.ContainsFunc(s.opt.Routers, func(r config.Router) bool { return r.ID == router }) {
-			s.opt.Logf("argus: %s was linked to a router that the settings file no longer lists; the link is dropped", name)
-			router = ""
-		}
-		cams = append(cams, config.Camera{ID: e.ID, Name: name, IP: e.Address, MAC: mac, TuyaID: e.TuyaID, Router: router})
+		cams = append(cams, config.Camera{ID: e.ID, Name: name, IP: e.Address, MAC: mac})
 		next = max(next, n+1)
 	}
 	return cams, next, nil
@@ -307,7 +249,7 @@ func (s *Store) Remove(id string) error {
 func (s *Store) saveLocked(cams []config.Camera, next int) error {
 	f := file{Next: next, Cameras: []entry{}}
 	for _, c := range cams {
-		f.Cameras = append(f.Cameras, entry{ID: c.ID, Name: c.Name, Address: c.IP, HardwareID: c.MAC, TuyaID: c.TuyaID, Router: c.Router})
+		f.Cameras = append(f.Cameras, entry{ID: c.ID, Name: c.Name, Address: c.IP, HardwareID: c.MAC})
 	}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {

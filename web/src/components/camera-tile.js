@@ -64,7 +64,7 @@ class CameraTile extends HTMLElement {
   }
 
   /**
-   * Sets {camera, size, href, atHome, isAdmin, problems, stream, focusKey, interactive, recordingNote, awayWords} and
+   * Sets {camera, size, href, atHome, isAdmin, stream, focusKey, interactive, recordingNote, awayWords} and
    * re-renders. `awayWords` ({title, detail}) makes an away tile say the whole message itself, for a screen that
    * shows one camera; without it an away tile only says it has no picture.
    */

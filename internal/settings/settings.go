@@ -31,7 +31,7 @@ const (
 )
 
 // Camera holds the switches for one camera, and the name and place in the list the owner gave it. An empty Name
-// and a zero Order mean the ones from the settings file (.env).
+// and a zero Order mean the ones from the camera list.
 type Camera struct {
 	MotionAlerts bool   `json:"motionAlerts"`
 	Recording    bool   `json:"recording"`
@@ -121,8 +121,7 @@ func CleanName(raw string) (string, error) {
 	return name, nil
 }
 
-// Problems holds which problems send an alert. Cameras behind one router that drop together always become one
-// alert about that router, so there is no separate switch for it.
+// Problems holds which problems send an alert.
 type Problems struct {
 	CameraOffline bool `json:"cameraOffline"`
 }
@@ -351,7 +350,7 @@ func (s *Store) repair(loaded Settings) Settings {
 			out.Cameras[id] = def.Cameras[id]
 		}
 		if c := out.Cameras[id]; checkCamera(id, c) != nil {
-			s.warn("the saved name or place of %s was not valid; the one from the settings file is used", id)
+			s.warn("the saved name or place of %s was not valid; the one from the camera list is used", id)
 			c.Name, c.Order = "", 0
 			out.Cameras[id] = c
 		}

@@ -153,15 +153,15 @@ func TestWebhookRequestShape(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	router := alerts.Alert{Title: "Router not answering", Message: "Hall router is not answering.",
-		Event: events.Event{ID: 9, Kind: events.RouterDown, Router: "router1", Time: time.Date(2026, 11, 30, 5, 0, 0, 0, time.UTC)}}
-	if err := (alerts.WebhookSender{URL: srv.URL + "/hooks/x?k=v", Client: srv.Client()}).Send(t.Context(), router); err != nil {
+	full := alerts.Alert{Title: "Storage is full", Message: "Recording has stopped until there is room again.",
+		Event: events.Event{ID: 9, Kind: events.DiskLow, Time: time.Date(2026, 11, 30, 5, 0, 0, 0, time.UTC)}}
+	if err := (alerts.WebhookSender{URL: srv.URL + "/hooks/x?k=v", Client: srv.Client()}).Send(t.Context(), full); err != nil {
 		t.Fatalf("a 204 answer was treated as a failure: %v", err)
 	}
 	if method != http.MethodPost {
 		t.Errorf("method = %s, want POST", method)
 	}
-	want := map[string]any{"title": router.Title, "message": router.Message, "kind": "router_down", "router": "router1", "time": "2026-11-30T05:00:00Z"}
+	want := map[string]any{"title": full.Title, "message": full.Message, "kind": "disk_low", "time": "2026-11-30T05:00:00Z"}
 	if len(got) != len(want) {
 		t.Errorf("webhook body has fields %v, want exactly %v", got, want)
 	}

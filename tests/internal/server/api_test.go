@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -37,9 +38,8 @@ func newAPISite(t *testing.T, withParts bool) *apiSite {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := &config.Config{
-		Routers: []config.Router{{ID: "router1", Name: "Garden router", IP: "192.0.2.254"}},
 		Cameras: []config.Camera{
-			{ID: "cam1", Name: "Patio", IP: "192.0.2.1", Router: "router1"},
+			{ID: "cam1", Name: "Patio", IP: "192.0.2.1"},
 			{ID: "cam2", Name: "Cabin", IP: ""},
 		},
 		Username: "u", Password: "p", RTSPPort: 554, ONVIFPort: 80, RTSPPathHD: "/hd", RTSPPathSD: "/sd",
@@ -65,7 +65,7 @@ func newAPISite(t *testing.T, withParts bool) *apiSite {
 		srv.Use(server.Parts{
 			Statuses: func() []cameras.Status {
 				return []cameras.Status{
-					{ID: "cam1", State: cameras.StateLive, LastSeen: lastSeen, AddressKnown: true, Router: "router1"},
+					{ID: "cam1", State: cameras.StateLive, LastSeen: lastSeen, AddressKnown: true},
 					{ID: "cam2", State: cameras.StateOffline, OfflineSince: lastSeen, LastSeen: lastSeen.Add(-time.Hour)},
 				}
 			},
@@ -149,11 +149,13 @@ func TestCameraListStatus(t *testing.T) {
 		patio["addressKnown"] != true || patio["recording"] != false {
 		t.Errorf("patio = %v", patio)
 	}
-	if r, _ := patio["router"].(map[string]any); r["id"] != "router1" || r["name"] != "Garden router" {
-		t.Errorf("patio router = %v", patio["router"])
-	}
-	if cabin["state"] != "offline" || cabin["offlineSince"] != "2026-11-30T03:58:00Z" || cabin["addressKnown"] != false || cabin["router"] != nil {
+	if cabin["state"] != "offline" || cabin["offlineSince"] != "2026-11-30T03:58:00Z" || cabin["addressKnown"] != false {
 		t.Errorf("cabin = %v", cabin)
+	}
+	for _, cam := range []map[string]any{patio, cabin} {
+		if _, has := cam["router"]; has {
+			t.Errorf("%v still has a router field: %v", cam["id"], cam)
+		}
 	}
 
 	bare := newAPISite(t, false)
@@ -170,7 +172,7 @@ func TestCameraListAwayFromHome(t *testing.T) {
 	a.makeViewer("phone")
 	var searches atomic.Int32
 	statuses := []cameras.Status{
-		{ID: "cam1", State: cameras.StateLive, LastSeen: lastSeen, CheckedAt: lastSeen, AddressKnown: true, Router: "router1"},
+		{ID: "cam1", State: cameras.StateLive, LastSeen: lastSeen, CheckedAt: lastSeen, AddressKnown: true},
 		{ID: "cam2", State: cameras.StateOffline, OfflineSince: lastSeen, LastSeen: lastSeen.Add(-time.Hour), CheckedAt: lastSeen},
 	}
 	a.srv.Use(server.Parts{
@@ -223,9 +225,9 @@ func TestCameraListAwayFromHome(t *testing.T) {
 func TestEventsEndpoint(t *testing.T) {
 	a := newAPISite(t, true)
 	day := time.Date(2026, 11, 30, 3, 0, 0, 0, time.UTC)
-	for i, kind := range []events.Kind{events.Offline, events.Online, events.Offline, events.RouterDown} {
+	for i, kind := range []events.Kind{events.Offline, events.Online, events.Offline, events.DiskLow} {
 		cam := "cam1"
-		if kind == events.RouterDown {
+		if kind == events.DiskLow {
 			cam = ""
 		}
 		if _, err := a.events.Add(events.Event{Time: day.Add(time.Duration(i) * time.Minute), Kind: kind, Camera: cam}); err != nil {
@@ -246,16 +248,16 @@ func TestEventsEndpoint(t *testing.T) {
 	if list := out["events"].([]any); len(list) != 1 || out["next"] != nil {
 		t.Errorf("second page = %v, want one event and no next", out)
 	}
-	_, out = a.call("phone", "GET", "/api/events?kind=router_down&day=2026-11-30", "")
+	_, out = a.call("phone", "GET", "/api/events?kind=disk_low&day=2026-11-30", "")
 	if list := out["events"].([]any); len(list) != 1 {
-		t.Errorf("router events today = %v", out)
+		t.Errorf("storage events today = %v", out)
 	}
 	_, out = a.call("phone", "GET", "/api/events?day=2026-11-29", "")
 	if list := out["events"].([]any); len(list) != 0 {
 		t.Errorf("yesterday = %v, want an empty list", out)
 	}
 
-	for _, q := range []string{"kind=fire", "day=yesterday", "limit=0", "limit=5000", "limit=x", "before=0", "before=-1", "camera=cam9"} {
+	for _, q := range []string{"kind=fire", "kind=router_down", "kind=router_up", "day=yesterday", "limit=0", "limit=5000", "limit=x", "before=0", "before=-1", "camera=cam9"} {
 		if code, _ := a.call("phone", "GET", "/api/events?"+q, ""); code != 400 {
 			t.Errorf("%s: HTTP %d, want 400", q, code)
 		}
@@ -266,6 +268,53 @@ func TestEventsEndpoint(t *testing.T) {
 	}
 	if code, _ := newAPISite(t, false).call("", "GET", "/api/events", ""); code != 503 {
 		t.Errorf("no event list: HTTP %d, want 503", code)
+	}
+}
+
+func TestEventsFromAnEarlierVersionAreServed(t *testing.T) {
+	a := newAPISite(t, true)
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	earlier := `{"id":1,"time":"2026-11-01T10:00:00Z","kind":"offline","camera":"cam1","router":"router1","detail":"Front door is offline"}
+{"id":2,"time":"2026-11-01T10:01:00Z","kind":"online","camera":"cam1","router":"router1","detail":"Front door is back online"}
+{"id":3,"time":"2026-11-01T10:02:00Z","kind":"router_down","router":"router1","detail":"Upstairs Wi-Fi is not answering, so its cameras are offline"}
+{"id":4,"time":"2026-11-01T10:03:00Z","kind":"router_up","router":"router1","detail":"Upstairs Wi-Fi is answering again"}
+`
+	if err := os.WriteFile(path, []byte(earlier), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := events.Open(path, 1<<20, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.srv.Use(server.Parts{Events: store})
+	a.makeViewer("phone")
+
+	for device, detail := range map[string]any{"": "Upstairs Wi-Fi is not answering, so its cameras are offline", "phone": nil} {
+		code, out := a.call(device, "GET", "/api/events?day=2026-11-01", "")
+		if code != 200 {
+			t.Fatalf("device %q reading events from an earlier version: HTTP %d", device, code)
+		}
+		list := out["events"].([]any)
+		if len(list) != 4 {
+			t.Fatalf("device %q got %d events, want all 4: %v", device, len(list), out)
+		}
+		up, down := list[0].(map[string]any), list[1].(map[string]any)
+		if up["kind"] != "router_up" || down["kind"] != "router_down" || down["time"] != "2026-11-01T10:02:00Z" || down["id"].(float64) != 3 {
+			t.Errorf("device %q: the two events of kinds that no longer exist = %v, %v", device, up, down)
+		}
+		if down["detail"] != detail {
+			t.Errorf("device %q: detail = %v, want %v", device, down["detail"], detail)
+		}
+		for _, e := range list {
+			if _, has := e.(map[string]any)["router"]; has {
+				t.Errorf("device %q: an event still has a router field: %v", device, e)
+			}
+		}
+	}
+	for _, q := range []string{"kind=router_down", "kind=router_up"} {
+		if code, _ := a.call("phone", "GET", "/api/events?"+q, ""); code != 400 {
+			t.Errorf("%s: HTTP %d, want 400 like any kind that does not exist", q, code)
+		}
 	}
 }
 
@@ -796,7 +845,7 @@ func TestCheckLooksForTheCamerasNow(t *testing.T) {
 	state := cameras.StateOffline
 	a.srv.Use(server.Parts{
 		Statuses: func() []cameras.Status {
-			return []cameras.Status{{ID: "cam1", State: state, LastSeen: lastSeen, AddressKnown: true, Router: "router1"}}
+			return []cameras.Status{{ID: "cam1", State: state, LastSeen: lastSeen, AddressKnown: true}}
 		},
 		Check: func(context.Context) { searches.Add(1); state = cameras.StateLive },
 	})

@@ -196,7 +196,7 @@ Every colour comes from `tokens.css`. Dark is the default; `@media (prefers-colo
 tokens on `:root:not([data-mode="tv"])`, so the TV is always dark. There is no theme switch and nothing is stored. There
 is no accent: `--selected` / `--on-selected` (the text colour as a fill) mark the primary button, a switch that is on and
 the TV's selected segment; the phone and laptop segmented control marks its choice with a raised segment instead.
-`--warning` (yellow) is only for a camera that is offline, Wi-Fi that is down, Argus away from the home network (the
+`--warning` (yellow) is only for a camera that is offline, Argus away from the home network (the
 icon of its one message per screen), a disk that is nearly full (recording at risk) and a device waiting for approval, and then only on a dot, an icon or a short status word: never a whole tile or
 card border. A full loop of recordings is normal and is not yellow. Anything drawn over video uses the
 scheme-independent `--on-media`, `--on-media-2`, `--scrim`, `--scrim-strong`, `--fade`, `--fade-top`, `--ok-media` and
@@ -314,7 +314,7 @@ to `element.style` (timeline positions, and the engine's own `video.style`) are 
 - The page has been checked in desktop Chrome and in headless Chrome at 360, 390, 1280 and 1920 px (TV), in both
   colour schemes, with real key, mouse and touch events sent over DevTools. It has not been tried on a real phone,
   on a real TV with its remote, in Safari or with a screen reader.
-- Pending, viewer and blocked views, devices with approval codes, the admin order and router-down groups cannot be
+- Pending, viewer and blocked views, devices with approval codes and the admin order cannot be
   produced from the local admin page (it may change anyone). Their rules are unit-tested, the server's refusals are
   in the Go tests, and their look was checked only with data injected into the store.
 - The move pad and TV move mode have never been driven against a camera.

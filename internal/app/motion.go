@@ -34,7 +34,7 @@ func MotionRecorder(store *events.Store, name func(cameraID string) string, noti
 		} else {
 			open[id] = saved.ID
 		}
-		title, message := alerts.Describe(saved, who, "", nil)
+		title, message := alerts.Describe(saved, who)
 		notify(saved, title, message)
 	}
 }

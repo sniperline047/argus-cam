@@ -122,23 +122,6 @@
   min-width: 0;
 }
 
-.router-group {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
-
-.router-group-tiles {
-  display: grid;
-  gap: var(--tile-gap);
-  grid-template-columns: minmax(0, 1fr);
-}
-
-:root[data-mode="wide"] .router-group-tiles {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 /* One camera */
 .camera-layout {
   display: flex;

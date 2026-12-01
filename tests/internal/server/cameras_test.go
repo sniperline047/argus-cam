@@ -109,7 +109,7 @@ func (f *fakeAdmin) Remove(_ context.Context, id, by string) (int64, error) {
 
 func siteCameras() []config.Camera {
 	return []config.Camera{
-		{ID: "cam1", Name: "Patio", IP: "192.0.2.1", Router: "router1"},
+		{ID: "cam1", Name: "Patio", IP: "192.0.2.1"},
 		{ID: "cam2", Name: "Cabin", IP: ""},
 	}
 }

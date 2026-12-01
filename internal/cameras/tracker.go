@@ -52,25 +52,12 @@ const (
 	CameBack ChangeKind = "back"
 	// NewAddress means the camera now has a different network address; an empty IP means it has none.
 	NewAddress ChangeKind = "address"
-	// RouterDown means every followed camera behind Router went quiet and the router does not answer either.
-	// It is reported once, in place of those cameras' WentQuiet.
-	RouterDown ChangeKind = "router_down"
-	// RouterUp means a camera behind a router that was down answered again. Cameras lists those that came back
-	// in the same round; ones returning later are reported as CameBack.
-	RouterUp ChangeKind = "router_up"
 )
 
-// Change is one thing that happened, as reported to Options.OnChange. Camera is set for camera changes;
-// Router and Cameras for router changes. For RouterUp, StillOffline lists the cameras behind the router that
-// have not come back; each of them is also reported as its own WentQuiet. Since, when set, is when the
-// change really began, such as the first missed round of a camera reported quiet late.
+// Change is one thing that happened to Camera, as reported to Options.OnChange.
 type Change struct {
-	Kind         ChangeKind
-	Camera       config.Camera
-	Router       config.Router
-	Cameras      []config.Camera
-	StillOffline []config.Camera
-	Since        time.Time
+	Kind   ChangeKind
+	Camera config.Camera
 }
 
 // Options are what a Tracker needs. Config, Home, Logf and Start are required.
@@ -95,11 +82,9 @@ type Options struct {
 	Neighbour func(ip string) (string, error)
 	// Identify replaces asking a camera for its hardware address with the camera login, for tests.
 	Identify func(ctx context.Context, ip string) (string, error)
-	// OnChange, if set, is called for every camera that goes quiet, comes back or changes address,
-	// and every router that stops or starts answering. It runs on the tracker's goroutine and must not block.
+	// OnChange, if set, is called for every camera that goes quiet, comes back or changes address. It runs on
+	// the tracker's goroutine and must not block.
 	OnChange func(Change)
-	// Reach replaces the router check, for tests. The default tries a TCP connection on RouterPorts.
-	Reach func(ctx context.Context, ip string) bool
 	// Now replaces the clock, for tests.
 	Now func() time.Time
 }
@@ -126,13 +111,11 @@ type Tracker struct {
 	seen   Presence
 	rounds int
 
-	status     map[string]Status
-	firstMiss  map[string]time.Time
-	routerDown map[string]bool
-	unusable   map[string]bool
-	checkedAt  time.Time
-	search     *search
-	direct     map[string]bool
+	status    map[string]Status
+	firstMiss map[string]time.Time
+	checkedAt time.Time
+	search    *search
+	direct    map[string]bool
 }
 
 // search is one round of looking for the cameras; callers that ask while it runs wait for it and share it. list is
@@ -155,15 +138,10 @@ func NewTracker(opt Options) (*Tracker, error) {
 		return nil, errors.New("camera tracker: no way to start video given")
 	}
 	t := &Tracker{
-		opt:        opt,
-		cams:       slices.Clone(opt.Config.Cameras),
-		status:     map[string]Status{},
-		firstMiss:  map[string]time.Time{},
-		routerDown: map[string]bool{},
-		unusable:   map[string]bool{},
-	}
-	if t.opt.Reach == nil {
-		t.opt.Reach = defaultReach
+		opt:       opt,
+		cams:      slices.Clone(opt.Config.Cameras),
+		status:    map[string]Status{},
+		firstMiss: map[string]time.Time{},
 	}
 	if t.opt.Now == nil {
 		t.opt.Now = time.Now
@@ -227,20 +205,11 @@ func (t *Tracker) Update(ctx context.Context) bool {
 		return false
 	}
 	var lost, back []config.Camera
-	var suspects []config.Router
 	if home && err == nil {
 		lost, back = t.seen.Observe(t.cams, found)
 		t.statusLocked(found, lost, now)
-		suspects = t.suspectsLocked(lost)
 	}
 	t.mu.Unlock()
-
-	var silent []config.Router
-	for _, r := range suspects {
-		if !t.opt.Reach(ctx, r.IP) {
-			silent = append(silent, r)
-		}
-	}
 
 	t.tell.Lock()
 	defer t.tell.Unlock()
@@ -253,7 +222,7 @@ func (t *Tracker) Update(ctx context.Context) bool {
 		} else {
 			lost, back = t.listedLocked(lost), t.listedLocked(back)
 		}
-		changes = t.routersLocked(lost, back, silent)
+		changes = t.changesLocked(lost, back)
 	}
 	if t.rounds%statusEvery == 0 {
 		switch {

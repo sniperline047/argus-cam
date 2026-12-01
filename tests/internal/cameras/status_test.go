@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -21,29 +19,25 @@ const (
 )
 
 type world struct {
-	found      map[string]string
-	routerUp   bool
-	reachAsked []string
-	changes    []cameras.Change
-	clock      time.Time
-	track      *cameras.Tracker
+	found   map[string]string
+	changes []cameras.Change
+	clock   time.Time
+	track   *cameras.Tracker
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	cfg := &config.Config{
-		Routers: []config.Router{{ID: "router1", Name: "Garden router", IP: "192.168.1.2"}},
 		Cameras: []config.Camera{
-			{ID: "cam1", Name: "Patio", IP: "192.168.1.203", MAC: macPatio, Router: "router1"},
-			{ID: "cam2", Name: "Cabin", IP: "192.168.1.204", MAC: macCabin, Router: "router1"},
+			{ID: "cam1", Name: "Patio", IP: "192.168.1.203", MAC: macPatio},
+			{ID: "cam2", Name: "Cabin", IP: "192.168.1.204", MAC: macCabin},
 			{ID: "cam3", Name: "Garage", IP: "192.168.1.47", MAC: macGarage},
 			{ID: "cam4", Name: "Fixed", IP: "192.168.1.50"},
 		},
 	}
 	w := &world{
-		found:    map[string]string{macPatio: "192.168.1.203", macCabin: "192.168.1.204", macGarage: "192.168.1.47", "ip:192.168.1.50": "192.168.1.50"},
-		routerUp: true,
-		clock:    time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC),
+		found: map[string]string{macPatio: "192.168.1.203", macCabin: "192.168.1.204", macGarage: "192.168.1.47", "ip:192.168.1.50": "192.168.1.50"},
+		clock: time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC),
 	}
 	track, err := cameras.NewTracker(cameras.Options{
 		Config: cfg, Home: home(true), Logf: func(string, ...any) {}, Start: noVideo,
@@ -54,7 +48,6 @@ func newWorld(t *testing.T) *world {
 			}
 			return out, nil
 		},
-		Reach:    func(_ context.Context, ip string) bool { w.reachAsked = append(w.reachAsked, ip); return w.routerUp },
 		Now:      func() time.Time { return w.clock },
 		OnChange: func(c cameras.Change) { w.changes = append(w.changes, c) },
 	})
@@ -75,11 +68,7 @@ func (w *world) round() []cameras.Change {
 func kinds(changes []cameras.Change) string {
 	var out []string
 	for _, c := range changes {
-		who := c.Camera.ID
-		if c.Router.ID != "" {
-			who = fmt.Sprintf("%s/%d", c.Router.ID, len(c.Cameras))
-		}
-		out = append(out, string(c.Kind)+":"+who)
+		out = append(out, string(c.Kind)+":"+c.Camera.ID)
 	}
 	return fmt.Sprint(out)
 }
@@ -95,8 +84,8 @@ func status(w *world, id string) cameras.Status {
 
 func TestStatusFollowsAnswers(t *testing.T) {
 	w := newWorld(t)
-	if s := status(w, "cam1"); s.State != cameras.StateStarting || !s.AddressKnown || s.Router != "router1" {
-		t.Errorf("before any round: %+v, want starting with a known address and router1", s)
+	if s := status(w, "cam1"); s.State != cameras.StateStarting || !s.AddressKnown {
+		t.Errorf("before any round: %+v, want starting with a known address", s)
 	}
 	first := w.clock
 	w.round()
@@ -125,72 +114,52 @@ func TestStatusFollowsAnswers(t *testing.T) {
 	}
 }
 
-func TestOneRouterEventInsteadOfOnePerCamera(t *testing.T) {
+func TestEveryCameraIsItsOwnEvent(t *testing.T) {
 	w := newWorld(t)
 	w.round()
 	delete(w.found, macPatio)
 	delete(w.found, macCabin)
-	w.routerUp = false
 	if got := kinds(w.round()); got != "[]" {
 		t.Errorf("first missed round: %s, want nothing yet", got)
 	}
-	if got := kinds(w.round()); got != "[router_down:router1/2]" {
-		t.Errorf("both cameras quiet and the router silent: %s, want one router event", got)
-	}
-	if len(w.reachAsked) != 1 || w.reachAsked[0] != "192.168.1.2" {
-		t.Errorf("router checks = %v, want one, at the router's address", w.reachAsked)
-	}
-	if !w.track.RouterDown("router1") {
-		t.Error("the router is not reported as down")
+	if got := kinds(w.round()); got != "[quiet:cam1 quiet:cam2]" {
+		t.Errorf("two cameras quiet in the same round: %s, want one event for each", got)
 	}
 	if got := kinds(w.round()); got != "[]" {
-		t.Errorf("staying down: %s, want nothing repeated", got)
+		t.Errorf("staying offline: %s, want nothing repeated", got)
 	}
 
 	w.found[macPatio] = "192.168.1.203"
 	w.found[macCabin] = "192.168.1.204"
-	w.routerUp = true
-	if got := kinds(w.round()); got != "[router_up:router1/2]" {
-		t.Errorf("coming back: %s, want one router event", got)
+	if got := kinds(w.round()); got != "[back:cam1 back:cam2]" {
+		t.Errorf("both back in the same round: %s, want one event for each", got)
 	}
-	if w.track.RouterDown("router1") {
-		t.Error("the router is still reported as down")
-	}
-}
-
-func TestRouterThatAnswersMeansCameraEvents(t *testing.T) {
-	w := newWorld(t)
-	w.round()
-	delete(w.found, macPatio)
-	delete(w.found, macCabin)
-	w.round()
-	if got := kinds(w.round()); got != "[quiet:cam1 quiet:cam2]" {
-		t.Errorf("router answers: %s, want one event per camera", got)
+	for _, id := range []string{"cam1", "cam2"} {
+		if st := status(w, id); st.State != cameras.StateLive || !st.OfflineSince.IsZero() {
+			t.Errorf("%s after coming back: %+v", id, st)
+		}
 	}
 }
 
-func TestRouterIsOnlyCheckedWhenAllItsCamerasAreQuiet(t *testing.T) {
+func TestCamerasGoingQuietAndComingBackAtDifferentTimes(t *testing.T) {
 	w := newWorld(t)
-	w.routerUp = false
 	w.round()
 	delete(w.found, macPatio)
 	w.round()
 	if got := kinds(w.round()); got != "[quiet:cam1]" {
 		t.Errorf("one of two cameras quiet: %s", got)
 	}
-	if len(w.reachAsked) != 0 {
-		t.Errorf("the router was checked %v while one of its cameras still answered", w.reachAsked)
-	}
-
 	delete(w.found, macCabin)
 	w.round()
-	if got := kinds(w.round()); got != "[router_down:router1/2]" {
-		t.Errorf("the second camera going quiet with the router silent: %s", got)
+	if got := kinds(w.round()); got != "[quiet:cam2]" {
+		t.Errorf("the second camera going quiet later: %s, want only its own event", got)
 	}
-
 	w.found[macCabin] = "192.168.1.204"
-	if got := kinds(w.round()); got != "[router_up:router1/1 quiet:cam1]" {
-		t.Errorf("one camera back: %s, want the router back and the other camera reported quiet", got)
+	if got := kinds(w.round()); got != "[back:cam2]" {
+		t.Errorf("one camera back: %s, want only its own event", got)
+	}
+	if got := kinds(w.round()); got != "[]" {
+		t.Errorf("next round: %s, want nothing repeated for the camera still offline", got)
 	}
 	w.found[macPatio] = "192.168.1.203"
 	if got := kinds(w.round()); got != "[back:cam1]" {
@@ -198,16 +167,14 @@ func TestRouterIsOnlyCheckedWhenAllItsCamerasAreQuiet(t *testing.T) {
 	}
 }
 
-func TestNoRouterChecksAwayFromHome(t *testing.T) {
-	asked := 0
+func TestNothingIsDecidedAwayFromHome(t *testing.T) {
 	cfg := &config.Config{
-		Routers: []config.Router{{ID: "router1", Name: "R", IP: "192.168.1.2"}},
-		Cameras: []config.Camera{{ID: "cam1", Name: "Patio", IP: "192.168.1.203", MAC: macPatio, Router: "router1"}},
+		Cameras: []config.Camera{{ID: "cam1", Name: "Patio", IP: "192.168.1.203", MAC: macPatio}},
 	}
+	searched := 0
 	track, err := cameras.NewTracker(cameras.Options{
 		Config: cfg, Home: home(false), Logf: func(string, ...any) {}, Start: noVideo,
-		Locate: func(context.Context) (map[string]string, error) { return nil, nil },
-		Reach:  func(context.Context, string) bool { asked++; return false },
+		Locate: func(context.Context) (map[string]string, error) { searched++; return nil, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -215,44 +182,11 @@ func TestNoRouterChecksAwayFromHome(t *testing.T) {
 	for range 4 {
 		track.Update(context.Background())
 	}
-	if asked != 0 {
-		t.Errorf("the router was checked %d times away from home", asked)
+	if searched != 0 {
+		t.Errorf("the cameras were looked for %d times away from home", searched)
 	}
 	if s := track.Statuses()[0]; s.State != cameras.StateStarting {
 		t.Errorf("away from home before any search the state became %q, want starting", s.State)
-	}
-}
-
-func TestAnswers(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	open := ln.Addr().(*net.TCPAddr).Port
-	var d net.Dialer
-	if !cameras.Answers(context.Background(), d.DialContext, "127.0.0.1", []int{open}) {
-		t.Error("an open port did not count as an answer")
-	}
-
-	var tried []string
-	silent := func(_ context.Context, network, address string) (net.Conn, error) {
-		tried = append(tried, network+" "+address)
-		return nil, errors.New("timed out")
-	}
-	if cameras.Answers(context.Background(), silent, "192.0.2.1", cameras.RouterPorts) {
-		t.Error("no answer on any port counted as an answer")
-	}
-	want := fmt.Sprint([]string{"tcp 192.0.2.1:80", "tcp 192.0.2.1:443", "tcp 192.0.2.1:53"})
-	if fmt.Sprint(tried) != want {
-		t.Errorf("tried %v, want exactly %s", tried, want)
-	}
-
-	refused := func(context.Context, string, string) (net.Conn, error) {
-		return nil, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
-	}
-	if !cameras.Answers(context.Background(), refused, "192.0.2.1", []int{80}) {
-		t.Error("a refused connection proves the router is there, but it was not counted")
 	}
 }
 
@@ -262,10 +196,8 @@ func (s switchable) AtHome() bool { return *s.at }
 
 type stage struct {
 	found     map[string]string
-	routers   map[string]bool
 	atHome    bool
 	locateErr error
-	asked     []string
 	changes   []cameras.Change
 	logs      []string
 	clock     time.Time
@@ -274,12 +206,9 @@ type stage struct {
 
 func newStage(t *testing.T, cfg *config.Config) *stage {
 	t.Helper()
-	s := &stage{found: map[string]string{}, routers: map[string]bool{}, atHome: true, clock: time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC)}
+	s := &stage{found: map[string]string{}, atHome: true, clock: time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC)}
 	for _, c := range cfg.Cameras {
 		s.found[cameras.Key(c)] = c.IP
-	}
-	for _, r := range cfg.Routers {
-		s.routers[r.IP] = true
 	}
 	track, err := cameras.NewTracker(cameras.Options{
 		Config: cfg, Home: switchable{&s.atHome}, Start: noVideo,
@@ -294,7 +223,6 @@ func newStage(t *testing.T, cfg *config.Config) *stage {
 			}
 			return out, nil
 		},
-		Reach:    func(_ context.Context, ip string) bool { s.asked = append(s.asked, ip); return s.routers[ip] },
 		Now:      func() time.Time { return s.clock },
 		OnChange: func(c cameras.Change) { s.changes = append(s.changes, c) },
 	})
@@ -321,24 +249,19 @@ func (s *stage) state(id string) cameras.Status {
 	return cameras.Status{}
 }
 
-func twoRouters() *config.Config {
+func fourCameras() *config.Config {
 	return &config.Config{
-		Routers: []config.Router{
-			{ID: "router1", Name: "Garden router", IP: "192.168.1.2"},
-			{ID: "router2", Name: "Hall router", IP: "192.168.1.3"},
-			{ID: "router3", Name: "Spare router", IP: "192.168.1.4"},
-		},
 		Cameras: []config.Camera{
-			{ID: "cam1", Name: "Patio", IP: "192.168.1.203", MAC: macPatio, Router: "router1"},
-			{ID: "cam2", Name: "Cabin", IP: "192.168.1.204", MAC: macCabin, Router: "router1"},
-			{ID: "cam3", Name: "Garage", IP: "192.168.1.47", MAC: macGarage, Router: "router2"},
-			{ID: "cam4", Name: "Shed", IP: "192.168.1.48", Router: "router3"},
+			{ID: "cam1", Name: "Patio", IP: "192.168.1.203", MAC: macPatio},
+			{ID: "cam2", Name: "Cabin", IP: "192.168.1.204", MAC: macCabin},
+			{ID: "cam3", Name: "Garage", IP: "192.168.1.47", MAC: macGarage},
+			{ID: "cam4", Name: "Shed", IP: "192.168.1.48"},
 		},
 	}
 }
 
 func TestOfflineSinceIsTheFirstMissOfEachOutage(t *testing.T) {
-	s := newStage(t, twoRouters())
+	s := newStage(t, fourCameras())
 	s.round()
 	delete(s.found, macGarage)
 	s.round()
@@ -360,17 +283,16 @@ func TestOfflineSinceIsTheFirstMissOfEachOutage(t *testing.T) {
 }
 
 func TestCameraNeverSeenGoesOfflineFromTheFirstRound(t *testing.T) {
-	cfg := twoRouters()
+	cfg := fourCameras()
 	s := newStage(t, cfg)
 	delete(s.found, macGarage)
-	s.routers["192.168.1.3"] = false
 	first := s.clock
 	s.round()
 	if st := s.state("cam3"); st.State != cameras.StateOffline || !st.OfflineSince.Equal(first) {
 		t.Errorf("not found in the first search: %+v, want offline at once", st)
 	}
-	if got := s.round(); got != "[router_down:router2/1]" {
-		t.Errorf("a router with one camera that never answered, router silent: %s", got)
+	if got := s.round(); got != "[quiet:cam3]" {
+		t.Errorf("a camera that never answered: %s, want its own event", got)
 	}
 	st := s.state("cam3")
 	if st.State != cameras.StateOffline || !st.OfflineSince.Equal(first) || !st.LastSeen.IsZero() {
@@ -379,13 +301,12 @@ func TestCameraNeverSeenGoesOfflineFromTheFirstRound(t *testing.T) {
 }
 
 func TestCamerasWithoutAHardwareAddressAreCheckedAtTheirAddress(t *testing.T) {
-	s := newStage(t, twoRouters())
+	s := newStage(t, fourCameras())
 	s.round()
 	if st := s.state("cam4"); st.State != cameras.StateLive || !st.AddressKnown {
 		t.Errorf("a camera with no hardware address answering at its address: %+v, want live", st)
 	}
 	delete(s.found, "ip:192.168.1.48")
-	s.routers["192.168.1.4"] = true
 	s.round()
 	if got := s.round(); got != "[quiet:cam4]" {
 		t.Errorf("a camera with no hardware address that stopped answering: %s", got)
@@ -395,60 +316,11 @@ func TestCamerasWithoutAHardwareAddressAreCheckedAtTheirAddress(t *testing.T) {
 	}
 }
 
-func TestRouterRuleWhenRouterIsSilent(t *testing.T) {
-	s := newStage(t, twoRouters())
-	s.round()
-	delete(s.found, macPatio)
-	delete(s.found, macCabin)
-	delete(s.found, macGarage)
-	s.routers["192.168.1.2"] = false
-	s.round()
-	got := s.round()
-	if got != "[router_down:router1/2 quiet:cam3]" {
-		t.Errorf("two routers' cameras quiet, one router silent: %s, want one router event and the other camera's own", got)
-	}
-	if fmt.Sprint(s.asked) != "[192.168.1.2 192.168.1.3]" {
-		t.Errorf("routers checked = %v, want each suspect once", s.asked)
-	}
-	if !s.track.RouterDown("router1") || s.track.RouterDown("router2") {
-		t.Error("router state is wrong after one silent and one answering router")
-	}
-	for range 3 {
-		if got := s.round(); got != "[]" {
-			t.Errorf("staying down repeated: %s", got)
-		}
-	}
-	if len(s.asked) != 2 {
-		t.Errorf("routers already reported were checked again: %v", s.asked)
-	}
-}
-
-func TestRouterRuleWhenEverythingReturnsTogether(t *testing.T) {
-	s := newStage(t, twoRouters())
-	s.round()
-	delete(s.found, macPatio)
-	delete(s.found, macCabin)
-	s.routers["192.168.1.2"] = false
-	s.round()
-	s.round()
-	s.found[macPatio] = "192.168.1.203"
-	s.found[macCabin] = "192.168.1.204"
-	if got := s.round(); got != "[router_up:router1/2]" {
-		t.Errorf("both cameras back at once: %s, want one router-up and no camera events", got)
-	}
-	for _, id := range []string{"cam1", "cam2"} {
-		if st := s.state(id); st.State != cameras.StateLive || !st.OfflineSince.IsZero() {
-			t.Errorf("%s after the router came back: %+v", id, st)
-		}
-	}
-}
-
-func TestRouterThatFlaps(t *testing.T) {
-	s := newStage(t, twoRouters())
-	s.routers["192.168.1.2"] = false
+func TestCamerasThatFlap(t *testing.T) {
+	s := newStage(t, fourCameras())
 	s.round()
 	var got []string
-	for cycle := range 3 {
+	for range 3 {
 		delete(s.found, macPatio)
 		delete(s.found, macCabin)
 		s.round()
@@ -456,33 +328,19 @@ func TestRouterThatFlaps(t *testing.T) {
 		s.found[macPatio] = "192.168.1.203"
 		s.found[macCabin] = "192.168.1.204"
 		got = append(got, s.round())
-		if s.track.RouterDown("router1") {
-			t.Errorf("cycle %d: router still reported down after its cameras came back", cycle)
-		}
 	}
-	want := "[[router_down:router1/2] [router_up:router1/2] [router_down:router1/2] [router_up:router1/2] [router_down:router1/2] [router_up:router1/2]]"
+	want := "[[quiet:cam1 quiet:cam2] [back:cam1 back:cam2] [quiet:cam1 quiet:cam2] [back:cam1 back:cam2] [quiet:cam1 quiet:cam2] [back:cam1 back:cam2]]"
 	if fmt.Sprint(got) != want {
-		t.Errorf("a flapping router gave %v, want one down and one up per cycle", got)
-	}
-
-	asked := len(s.asked)
-	delete(s.found, macPatio)
-	s.round()
-	if got := s.round(); got != "[quiet:cam1]" {
-		t.Errorf("one of the two cameras quiet after the flapping: %s, want only its own event", got)
-	}
-	if len(s.asked) != asked {
-		t.Error("the router was checked while one of its cameras still answered")
+		t.Errorf("cameras that flap gave %v, want each camera offline and back once per cycle", got)
 	}
 }
 
-func TestNoChangesOrChecksAwayFromHomeOrWhenSearchFails(t *testing.T) {
-	s := newStage(t, twoRouters())
+func TestNoChangesAwayFromHomeOrWhenSearchFails(t *testing.T) {
+	s := newStage(t, fourCameras())
 	s.round()
 	before := s.track.Statuses()
 	delete(s.found, macPatio)
 	delete(s.found, macCabin)
-	s.routers["192.168.1.2"] = false
 
 	s.atHome = false
 	for range 3 {
@@ -497,9 +355,6 @@ func TestNoChangesOrChecksAwayFromHomeOrWhenSearchFails(t *testing.T) {
 			t.Errorf("search failing: %s", got)
 		}
 	}
-	if len(s.asked) != 0 {
-		t.Errorf("routers were checked %v while away or unable to search", s.asked)
-	}
 	after := s.track.Statuses()
 	for i := range after {
 		if after[i].State != before[i].State {
@@ -512,63 +367,28 @@ func TestNoChangesOrChecksAwayFromHomeOrWhenSearchFails(t *testing.T) {
 
 	s.locateErr = nil
 	s.round()
-	if got := s.round(); got != "[router_down:router1/2]" {
+	if got := s.round(); got != "[quiet:cam1 quiet:cam2]" {
 		t.Errorf("back home with the search working: %s", got)
 	}
 }
 
-func TestRouterRuleLogsInPlainWords(t *testing.T) {
-	s := newStage(t, twoRouters())
+func TestOfflineAndBackAreLoggedInPlainWords(t *testing.T) {
+	s := newStage(t, fourCameras())
 	s.round()
 	delete(s.found, macPatio)
 	delete(s.found, macCabin)
-	s.routers["192.168.1.2"] = false
 	s.round()
 	s.round()
 	s.found[macPatio] = "192.168.1.203"
 	s.round()
 	logs := strings.Join(s.logs, "\n")
-	for _, want := range []string{
-		"Garden router is not answering, so the cameras behind it are offline (its Wi-Fi is down)",
-		"Garden router is answering again",
-	} {
-		if !strings.Contains(logs, want) {
-			t.Errorf("log is missing %q:\n%s", want, logs)
+	for line, want := range map[string]int{"Patio is offline": 1, "Cabin is offline": 1, "Patio is back online": 1, "Cabin is back online": 0} {
+		if got := strings.Count(logs, line); got != want {
+			t.Errorf("the log says %q %d times, want %d:\n%s", line, got, want, logs)
 		}
 	}
-	if strings.Contains(logs, "Patio is offline") {
-		t.Error("a camera behind a silent router was also logged on its own")
-	}
-}
-
-func TestCameraStillDeadAfterItsRouterRecovers(t *testing.T) {
-	w := newWorld(t)
-	w.round()
-	delete(w.found, macPatio)
-	delete(w.found, macCabin)
-	w.routerUp = false
-	missed := w.clock
-	w.round()
-	w.round()
-	w.found[macCabin] = "192.168.1.204"
-	w.routerUp = true
-	changes := w.round()
-	if got := kinds(changes); got != "[router_up:router1/1 quiet:cam1]" {
-		t.Fatalf("router back with one camera still dead: %s", got)
-	}
-	up, quiet := changes[0], changes[1]
-	if len(up.StillOffline) != 1 || up.StillOffline[0].ID != "cam1" {
-		t.Errorf("router up still-offline list = %+v, want cam1", up.StillOffline)
-	}
-	if !quiet.Since.Equal(missed) {
-		t.Errorf("cam1 reported quiet since %v, want its first missed round %v", quiet.Since, missed)
-	}
-	if got := kinds(w.round()); got != "[]" {
-		t.Errorf("next round: %s, want nothing repeated", got)
-	}
-	w.found[macPatio] = "192.168.1.203"
-	if got := kinds(w.round()); got != "[back:cam1]" {
-		t.Errorf("cam1 finally back: %s", got)
+	if strings.Contains(logs, "Wi-Fi") || strings.Contains(strings.ToLower(logs), "router") {
+		t.Errorf("the log still groups cameras by router:\n%s", logs)
 	}
 }
 
@@ -584,28 +404,8 @@ func TestStatusHasACheckTime(t *testing.T) {
 	}
 }
 
-func TestRouterThatNeverAnswersIsNotUsedForGrouping(t *testing.T) {
-	w := newWorld(t)
-	w.routerUp = false
-	silent := w.track.CheckRouters(context.Background())
-	if len(silent) != 1 || silent[0].ID != "router1" {
-		t.Fatalf("start-up check = %+v, want router1 reported", silent)
-	}
-	w.round()
-	delete(w.found, macPatio)
-	delete(w.found, macCabin)
-	w.round()
-	w.reachAsked = nil
-	if got := kinds(w.round()); got != "[quiet:cam1 quiet:cam2]" {
-		t.Errorf("with a router that never answered: %s, want one event per camera", got)
-	}
-	if len(w.reachAsked) != 0 {
-		t.Errorf("the unusable router was checked again: %v", w.reachAsked)
-	}
-}
-
 func TestReportedAwayAndBackHome(t *testing.T) {
-	s := newStage(t, twoRouters())
+	s := newStage(t, fourCameras())
 	s.round()
 	delete(s.found, macCabin)
 	s.round()
@@ -636,7 +436,7 @@ func TestReportedAwayAndBackHome(t *testing.T) {
 		if got.State != cameras.StateAway || !got.OfflineSince.IsZero() {
 			t.Errorf("%s away: reported %q since %v, want away and no offline time", st.ID, got.State, got.OfflineSince)
 		}
-		if !got.LastSeen.Equal(home[i].LastSeen) || !got.CheckedAt.Equal(home[i].CheckedAt) || got.ID != st.ID || got.Router != st.Router || got.AddressKnown != st.AddressKnown {
+		if !got.LastSeen.Equal(home[i].LastSeen) || !got.CheckedAt.Equal(home[i].CheckedAt) || got.ID != st.ID || got.AddressKnown != st.AddressKnown {
 			t.Errorf("%s away: what is still true changed: %+v, was %+v", st.ID, got, home[i])
 		}
 		if st.State != home[i].State {

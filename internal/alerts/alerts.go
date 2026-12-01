@@ -3,8 +3,6 @@ package alerts
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,13 +23,13 @@ type Notifier interface {
 }
 
 // Wanted reports whether ev should become an alert under s at time now. Motion follows the camera's
-// motion-alert switch and is held back during quiet hours. Cameras going offline and coming back, alone or all
-// those behind one router together, follow the camera-offline switch and ignore quiet hours.
+// motion-alert switch and is held back during quiet hours. Cameras going offline and coming back follow the
+// camera-offline switch and ignore quiet hours.
 func Wanted(ev events.Event, s settings.Settings, now time.Time) bool {
 	switch ev.Kind {
 	case events.Motion:
 		return s.Cameras[ev.Camera].MotionAlerts && !s.QuietHours.InQuietHours(now)
-	case events.Offline, events.Online, events.RouterDown, events.RouterUp:
+	case events.Offline, events.Online:
 		return s.Problems.CameraOffline
 	}
 	return false
@@ -145,9 +143,9 @@ func (d *Dispatcher) attempt(ctx context.Context, n Notifier, a Alert) error {
 	}
 }
 
-// Describe returns a plain title and message for ev, naming the camera first, using cameraName and routerName for
-// the event's camera and router; cameras names the cameras behind a router that went down.
-func Describe(ev events.Event, cameraName, routerName string, cameras []string) (title, message string) {
+// Describe returns a plain title and message for ev, naming the camera first, using cameraName for the event's
+// camera.
+func Describe(ev events.Event, cameraName string) (title, message string) {
 	switch ev.Kind {
 	case events.Motion:
 		return "Motion: " + cameraName, cameraName + " saw motion."
@@ -155,14 +153,6 @@ func Describe(ev events.Event, cameraName, routerName string, cameras []string) 
 		return cameraName + " is offline", "Check that it is plugged in and its light is on."
 	case events.Online:
 		return cameraName + " is back online", cameraName + " is working again."
-	case events.RouterDown:
-		message = fmt.Sprintf("%d %s offline", len(cameras), plural(len(cameras), "camera", "cameras"))
-		if len(cameras) > 0 {
-			message += ": " + strings.Join(cameras, ", ")
-		}
-		return routerName + " Wi-Fi is down", message + "."
-	case events.RouterUp:
-		return routerName + " Wi-Fi is back", "Its cameras are coming back online."
 	case events.DiskLow:
 		return "Storage is full", "Recording has stopped until there is room again."
 	case events.DiskOK:
@@ -179,20 +169,4 @@ func Describe(ev events.Event, cameraName, routerName string, cameras []string) 
 		return cameraName + " was removed", "Its recordings were deleted."
 	}
 	return "Argus", "Something happened that Argus has no words for yet."
-}
-
-// DescribeRouterUp words a router coming back: how many of its cameras are back and which are still offline.
-func DescribeRouterUp(routerName string, back int, still []string) (title, message string) {
-	message = fmt.Sprintf("%d %s back online.", back, plural(back, "camera is", "cameras are"))
-	if len(still) > 0 {
-		message += fmt.Sprintf(" Still offline: %s.", strings.Join(still, ", "))
-	}
-	return routerName + " Wi-Fi is back", message
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }

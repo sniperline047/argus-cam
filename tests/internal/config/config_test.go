@@ -20,8 +20,6 @@ RTSP_PATH_HD=/hd
 RTSP_PATH_SD=/sd
 ONVIF_PORT=80
 APP_STATE_DIR=/tmp/argus-test
-CAMERA_1_IP=192.0.2.1
-CAMERA_2_IP=192.0.2.2
 `
 
 func write(t *testing.T, body string) string {
@@ -31,36 +29,6 @@ func write(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-// listed loads a settings file that must be accepted, and returns what is wrong with its CAMERA_ lines.
-func listed(t *testing.T, body string) error {
-	t.Helper()
-	cfg, err := config.Load(write(t, body))
-	if err != nil {
-		t.Fatalf("the settings file was refused outright, though a mistake in the CAMERA_ lines must not stop it loading: %v", err)
-	}
-	if cfg.CamerasProblem != nil && len(cfg.Cameras) != 0 {
-		t.Errorf("CAMERA_ lines with a mistake still gave %d cameras", len(cfg.Cameras))
-	}
-	return cfg.CamerasProblem
-}
-
-func TestCameraHardwareAddress(t *testing.T) {
-	cfg, err := config.Load(write(t, base+"CAMERA_1_MAC=02:00:5E:10:00:03\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.Cameras[0].MAC; got != "02:00:5e:10:00:03" {
-		t.Errorf("camera 1 hardware address = %q, want it lower case", got)
-	}
-	if got := cfg.Cameras[1].MAC; got != "" {
-		t.Errorf("camera 2 hardware address = %q, want none", got)
-	}
-
-	if listed(t, base+"CAMERA_1_MAC=patio\n") == nil {
-		t.Error("a hardware address that is not one was accepted")
-	}
 }
 
 func TestMovingSwitch(t *testing.T) {
@@ -182,85 +150,31 @@ func TestDNSServers(t *testing.T) {
 	}
 }
 
-func TestCameraHardwareAddressShapes(t *testing.T) {
-	for raw, want := range map[string]string{
-		"02-00-5e-10-00-03": "02:00:5e:10:00:03",
-		"0200.5e10.0003":    "02:00:5e:10:00:03",
-		"02:00:5E:10:00:03": "02:00:5e:10:00:03",
+func TestNumberedCameraAndRouterLinesAreNotRead(t *testing.T) {
+	for what, extra := range map[string]string{
+		"cameras and a router from an earlier version": "CAMERA_1_NAME=\"Front door\"\nCAMERA_1_IP=192.0.2.1\nCAMERA_1_MAC=02:00:5E:10:00:03\nCAMERA_1_TUYA_ID=abc123\nCAMERA_1_ROUTER=1\n" +
+			"CAMERA_2_IP=192.0.2.2\nROUTER_1_NAME=Garden router\nROUTER_1_IP=192.0.2.254\n",
+		"lines that used to be refused": "CAMERA_1_MAC=patio\nCAMERA_4_IP=192.0.2.4\nCAMERA_2_ROUTER=9\nROUTER_1_IP=garden\nROUTER_3_NAME=No address\n",
+		"lines left empty":              "CAMERA_1_IP=\nCAMERA_1_NAME=\nROUTER_1_IP=\n",
 	} {
-		cfg, err := config.Load(write(t, base+"CAMERA_2_MAC="+raw+"\n"))
+		cfg, err := config.Load(write(t, base+extra))
 		if err != nil {
-			t.Errorf("CAMERA_2_MAC=%s was refused: %v", raw, err)
+			t.Errorf("%s: the settings file was refused, though these lines are simply not read: %v", what, err)
 			continue
 		}
-		if got := cfg.Cameras[1].MAC; got != want {
-			t.Errorf("CAMERA_2_MAC=%s read as %q, want %q", raw, got, want)
+		if len(cfg.Cameras) != 0 {
+			t.Errorf("%s: %d cameras came from the settings file, want none; cameras are added in the app", what, len(cfg.Cameras))
 		}
 	}
-	for _, bad := range []string{"02:00:5e:10:00", "02:00:5e:10:00:03:00:01", "02:00:5e:10:00:00:00:01", "zz:00:5e:10:00:03"} {
-		if err := listed(t, base+"CAMERA_2_MAC="+bad+"\n"); err == nil {
-			t.Errorf("CAMERA_2_MAC=%s was accepted", bad)
-		} else if !strings.Contains(err.Error(), "CAMERA_2_MAC") {
-			t.Errorf("error %q does not name CAMERA_2_MAC", err)
-		}
-	}
-}
-
-func TestCameraList(t *testing.T) {
-	if err := listed(t, base+"CAMERA_4_IP=192.0.2.4\n"); err == nil || !strings.Contains(err.Error(), "CAMERA_3_IP is missing") {
-		t.Errorf("a gap in the camera numbering: got %v, want a refusal naming the missing number", err)
-	}
-	cfg, err := config.Load(write(t, base+"CAMERA_1_NAME=\"Front door\"\nCAMERA_2_TUYA_ID=abc123\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Cameras) != 2 {
-		t.Fatalf("got %d cameras, want 2", len(cfg.Cameras))
-	}
-	want := []config.Camera{
-		{ID: "cam1", Name: "Front door", IP: "192.0.2.1"},
-		{ID: "cam2", Name: "Camera 2", IP: "192.0.2.2", TuyaID: "abc123"},
-	}
-	for i, c := range cfg.Cameras {
-		if c != want[i] {
-			t.Errorf("camera %d = %+v, want %+v", i+1, c, want[i])
-		}
-	}
-
-	if !cfg.CamerasListed {
-		t.Error("a settings file with CAMERA_ lines is not reported as listing cameras")
-	}
-
-	if err := listed(t, base+"CAMERA_1_IP=\n"); err == nil || !strings.Contains(err.Error(), "CAMERA_1_IP is missing") {
-		t.Errorf("a second camera with no first: got %v, want the missing first camera named", err)
-	}
-}
-
-func TestCamerasAreOptional(t *testing.T) {
-	none := strings.ReplaceAll(strings.ReplaceAll(base, "CAMERA_1_IP=192.0.2.1\n", ""), "CAMERA_2_IP=192.0.2.2\n", "")
-	cfg, err := config.Load(write(t, none))
-	if err != nil {
-		t.Fatalf("a settings file that lists no cameras was refused: %v", err)
-	}
-	if len(cfg.Cameras) != 0 || cfg.CamerasListed || cfg.CamerasProblem != nil {
-		t.Errorf("no CAMERA_ lines: %d cameras, listed %v, problem %v", len(cfg.Cameras), cfg.CamerasListed, cfg.CamerasProblem)
-	}
-	cfg, err = config.Load(write(t, none+"CAMERA_1_IP=\nCAMERA_1_NAME=\n"))
-	if err != nil || cfg.CamerasListed || cfg.CamerasProblem != nil {
-		t.Errorf("CAMERA_ lines left empty: %v, listed %v, problem %v", err, cfg.CamerasListed, cfg.CamerasProblem)
-	}
-	if err := listed(t, none+"CAMERA_2_NAME=Patio\n"); err == nil || !strings.Contains(err.Error(), "CAMERA_2") {
-		t.Errorf("a camera name with no address: got %v, want it reported", err)
-	}
-	for _, key := range []string{"CAMERA_USERNAME", "CAMERA_PASSWORD", "RTSP_PATH_HD", "RTSP_PATH_SD"} {
+	for _, key := range []string{"CAMERA_USERNAME", "CAMERA_PASSWORD"} {
 		var kept []string
-		for _, line := range strings.Split(none, "\n") {
+		for _, line := range strings.Split(base+"CAMERA_1_IP=192.0.2.1\n", "\n") {
 			if !strings.HasPrefix(line, key+"=") {
 				kept = append(kept, line)
 			}
 		}
 		if _, err := config.Load(write(t, strings.Join(kept, "\n"))); err == nil || !strings.Contains(err.Error(), key) {
-			t.Errorf("without %s and without cameras: got %v, want it still required", key, err)
+			t.Errorf("without %s: got %v, want it still required", key, err)
 		}
 	}
 }
@@ -351,33 +265,6 @@ func TestLocalHostNames(t *testing.T) {
 	}
 }
 
-func TestRouters(t *testing.T) {
-	cfg, err := config.Load(write(t, base+"ROUTER_1_NAME=Garden router\nROUTER_1_IP=192.0.2.254\nROUTER_2_IP=192.0.2.253\nCAMERA_1_ROUTER=1\nCAMERA_2_ROUTER=2\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Routers) != 2 || cfg.Routers[0] != (config.Router{ID: "router1", Name: "Garden router", IP: "192.0.2.254"}) || cfg.Routers[1].Name != "Router 2" {
-		t.Errorf("routers = %+v", cfg.Routers)
-	}
-	if cfg.Cameras[0].Router != "router1" || cfg.Cameras[1].Router != "router2" {
-		t.Errorf("camera routers = %q, %q", cfg.Cameras[0].Router, cfg.Cameras[1].Router)
-	}
-	if cfg, _ := config.Load(write(t, base)); len(cfg.Routers) != 0 || cfg.Cameras[0].Router != "" {
-		t.Errorf("no routers listed: %+v", cfg.Routers)
-	}
-	for name, extra := range map[string]string{
-		"camera on a missing router": "CAMERA_1_ROUTER=3\n",
-		"router number not a number": "ROUTER_1_IP=192.0.2.254\nCAMERA_1_ROUTER=first\n",
-	} {
-		if listed(t, base+extra) == nil {
-			t.Errorf("%s was accepted", name)
-		}
-	}
-	if _, err := config.Load(write(t, base+"ROUTER_1_IP=garden\n")); err == nil {
-		t.Error("router address not one was accepted")
-	}
-}
-
 func TestAlertSettings(t *testing.T) {
 	cfg, err := config.Load(write(t, base))
 	if err != nil {
@@ -431,44 +318,6 @@ func TestBadLocalHostNamesAndRelativeLogFile(t *testing.T) {
 		_, err := config.Load(write(t, base+"LOG_FILE="+bad+"\n"))
 		if err == nil || !strings.Contains(err.Error(), "LOG_FILE") {
 			t.Errorf("LOG_FILE=%s: got %v, want a refusal asking for a full path", bad, err)
-		}
-	}
-}
-
-func TestRouterListEdges(t *testing.T) {
-	if _, err := config.Load(write(t, base+"ROUTER_1_IP=192.0.2.254\nROUTER_2_NAME=No address\nROUTER_3_IP=192.0.2.252\n")); err == nil || !strings.Contains(err.Error(), "ROUTER_2 has settings but no ROUTER_2_IP") {
-		t.Errorf("a router name with no address: got %v, want a refusal saying so", err)
-	}
-	if _, err := config.Load(write(t, base+"ROUTER_2_IP=192.0.2.252\n")); err == nil || !strings.Contains(err.Error(), "ROUTER_1_IP is missing") {
-		t.Errorf("ROUTER_2 with no ROUTER_1: got %v, want a refusal about the gap", err)
-	}
-	cfg, err := config.Load(write(t, base+"ROUTER_1_IP=192.0.2.254\nCAMERA_1_ROUTER=01\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Routers) != 1 || cfg.Routers[0].ID != "router1" || cfg.Routers[0].Name != "Router 1" {
-		t.Errorf("routers = %+v, want router 1 with the default name", cfg.Routers)
-	}
-	if cfg.Cameras[0].Router != "router1" || cfg.Cameras[1].Router != "" {
-		t.Errorf("camera routers = %q, %q", cfg.Cameras[0].Router, cfg.Cameras[1].Router)
-	}
-	cfg, err = config.Load(write(t, base+"ROUTER_1_IP=2001:db8::1\nROUTER_1_NAME=\"Hall router\"\nCAMERA_2_ROUTER=1\n"))
-	if err != nil {
-		t.Fatalf("an IPv6 router was refused: %v", err)
-	}
-	if cfg.Routers[0] != (config.Router{ID: "router1", Name: "Hall router", IP: "2001:db8::1"}) || cfg.Cameras[1].Router != "router1" {
-		t.Errorf("IPv6 router = %+v, camera 2 router %q", cfg.Routers[0], cfg.Cameras[1].Router)
-	}
-	for _, bad := range []string{"0", "-1", "2", "1.0", "router1", "one"} {
-		err := listed(t, base+"ROUTER_1_IP=192.0.2.254\nCAMERA_1_ROUTER="+bad+"\n")
-		if err == nil || !strings.Contains(err.Error(), "CAMERA_1_ROUTER") {
-			t.Errorf("CAMERA_1_ROUTER=%s: got %v, want a refusal naming the key", bad, err)
-		}
-	}
-	for _, bad := range []string{"192.0.2", "router.home", "192.0.2.254:80", "http://192.0.2.254"} {
-		_, err := config.Load(write(t, base+"ROUTER_1_IP="+bad+"\n"))
-		if err == nil || !strings.Contains(err.Error(), "ROUTER_1_IP") {
-			t.Errorf("ROUTER_1_IP=%s: got %v, want a refusal naming the key", bad, err)
 		}
 	}
 }

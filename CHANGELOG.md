@@ -3,6 +3,14 @@
 What changed in each version of Argus, newest first, in the shape of
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Removed
+
+- The numbered `CAMERA_1_...` lines in the settings file. They are no longer read; cameras are added in the app, under Settings, Cameras.
+- The Tuya ID of a camera, which was stored and never used.
+- Router groups: the `ROUTER_1_...` lines, the link from a camera to a router, and the single "Wi-Fi is down" event and alert for all cameras behind one router. Each camera that goes offline or comes back is now its own event and alert.
+
 ## 0.3.0 - 2026-12-01
 
 The first public version.

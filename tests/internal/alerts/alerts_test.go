@@ -42,11 +42,10 @@ func TestWanted(t *testing.T) {
 		{"motion on an unknown camera", events.Event{Kind: events.Motion, Camera: "cam9"}, s, day, false},
 		{"camera offline at night", events.Event{Kind: events.Offline, Camera: "cam2"}, s, night, true},
 		{"camera back", events.Event{Kind: events.Online, Camera: "cam1"}, s, day, true},
-		{"router down at night", events.Event{Kind: events.RouterDown, Router: "router1"}, s, night, true},
-		{"router back", events.Event{Kind: events.RouterUp, Router: "router1"}, s, day, true},
 		{"camera offline with the switch off", events.Event{Kind: events.Offline}, noProblems, day, false},
-		{"router down with the switch off", events.Event{Kind: events.RouterDown}, noProblems, day, false},
+		{"camera back with the switch off", events.Event{Kind: events.Online}, noProblems, day, false},
 		{"unknown kind", events.Event{Kind: "other"}, s, day, false},
+		{"a kind that no longer exists", events.Event{Kind: "router_down"}, s, day, false},
 	} {
 		if got := alerts.Wanted(tc.ev, tc.s, tc.at); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.what, got, tc.want)
@@ -199,20 +198,18 @@ func TestDescribe(t *testing.T) {
 		{events.Event{Kind: events.Motion}, "Motion: Patio", "Patio saw motion."},
 		{events.Event{Kind: events.Offline}, "Patio is offline", "Check that it is plugged in and its light is on."},
 		{events.Event{Kind: events.Online}, "Patio is back online", "Patio is working again."},
-		{events.Event{Kind: events.RouterDown}, "Garage router Wi-Fi is down", "2 cameras offline: Patio, Cabin."},
-		{events.Event{Kind: events.RouterUp}, "Garage router Wi-Fi is back", "Its cameras are coming back online."},
 		{events.Event{Kind: events.DiskLow}, "Storage is full", "Recording has stopped until there is room again."},
 		{events.Event{Kind: events.DiskOK}, "Storage is fine again", "Recording has started again."},
 		{events.Event{Kind: events.RecordingProblem}, "Patio isn't recording", "Recording has stopped working for this camera."},
 		{events.Event{Kind: events.RecordingOK}, "Patio is recording again", "Recording works again for this camera."},
 	} {
-		title, msg := alerts.Describe(tc.ev, "Patio", "Garage router", []string{"Patio", "Cabin"})
+		title, msg := alerts.Describe(tc.ev, "Patio")
 		if title != tc.title || msg != tc.words {
 			t.Errorf("%s: %q / %q, want %q / %q", tc.ev.Kind, title, msg, tc.title, tc.words)
 		}
 	}
 	for _, kind := range events.Kinds {
-		title, msg := alerts.Describe(events.Event{Kind: kind}, "Patio", "Garage router", nil)
+		title, msg := alerts.Describe(events.Event{Kind: kind}, "Patio")
 		if title == "Argus" || strings.Contains(title+msg, "_") {
 			t.Errorf("%s has no plain words: %q / %q", kind, title, msg)
 		}
@@ -239,10 +236,10 @@ func (c *captured) all() string {
 func TestRulesForEveryKindAndSwitch(t *testing.T) {
 	day := time.Date(2026, 11, 30, 12, 0, 0, 0, time.Local)
 	night := time.Date(2026, 11, 30, 23, 0, 0, 0, time.Local)
-	kinds := []events.Kind{events.Motion, events.Offline, events.Online, events.RouterDown, events.RouterUp}
+	kinds := []events.Kind{events.Motion, events.Offline, events.Online}
 	for _, kind := range kinds {
-		for mask := range 32 {
-			motion, offline, router, quietOn, atNight := mask&1 != 0, mask&2 != 0, mask&4 != 0, mask&8 != 0, mask&16 != 0
+		for mask := range 16 {
+			motion, offline, quietOn, atNight := mask&1 != 0, mask&2 != 0, mask&4 != 0, mask&8 != 0
 			s := settings.Defaults([]string{"cam1"}, "fake")
 			s.Cameras["cam1"] = settings.Camera{MotionAlerts: motion, Recording: true}
 			s.Problems = settings.Problems{CameraOffline: offline}
@@ -255,13 +252,13 @@ func TestRulesForEveryKindAndSwitch(t *testing.T) {
 			switch kind {
 			case events.Motion:
 				want = motion && !(quietOn && atNight)
-			case events.Offline, events.Online, events.RouterDown, events.RouterUp:
+			case events.Offline, events.Online:
 				want = offline
 			}
-			ev := events.Event{Kind: kind, Camera: "cam1", Router: "router1"}
+			ev := events.Event{Kind: kind, Camera: "cam1"}
 			if got := alerts.Wanted(ev, s, at); got != want {
-				t.Errorf("%s with motion=%v offline=%v router=%v quiet=%v night=%v: %v, want %v",
-					kind, motion, offline, router, quietOn, atNight, got, want)
+				t.Errorf("%s with motion=%v offline=%v quiet=%v night=%v: %v, want %v",
+					kind, motion, offline, quietOn, atNight, got, want)
 			}
 		}
 	}
@@ -507,19 +504,10 @@ func TestFullQueueKeepsTheFirstAlerts(t *testing.T) {
 	}
 }
 
-func TestDescribeSingularAndUnknown(t *testing.T) {
-	_, msg := alerts.Describe(events.Event{Kind: events.RouterDown}, "", "Hall router", []string{"Patio"})
-	if msg != "1 camera offline: Patio." {
-		t.Errorf("one camera: %q", msg)
-	}
-	_, msg = alerts.Describe(events.Event{Kind: events.RouterDown}, "", "Hall router", nil)
-	if msg != "0 cameras offline." {
-		t.Errorf("no cameras: %q", msg)
-	}
-	if title, _ := alerts.Describe(events.Event{Kind: "other"}, "Patio", "", nil); title != "Argus" {
-		t.Errorf("an unknown kind got the title %q, want Argus", title)
-	}
-	if title, msg := alerts.DescribeRouterUp("Hall router", 2, []string{"Cabin"}); title != "Hall router Wi-Fi is back" || msg != "2 cameras are back online. Still offline: Cabin." {
-		t.Errorf("router back: %q / %q", title, msg)
+func TestDescribeUnknown(t *testing.T) {
+	for _, kind := range []events.Kind{"other", "router_down", "router_up"} {
+		if title, _ := alerts.Describe(events.Event{Kind: kind}, "Patio"); title != "Argus" {
+			t.Errorf("the kind %q, which is not known, got the title %q, want Argus", kind, title)
+		}
 	}
 }

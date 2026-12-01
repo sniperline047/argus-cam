@@ -47,7 +47,7 @@ func TestAddQueryAndRestart(t *testing.T) {
 	day2 := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
 	add(t, s, events.Event{Time: day1, Kind: events.Offline, Camera: "cam1", Detail: "Patio stopped answering"})
 	add(t, s, events.Event{Time: day2, Kind: events.Online, Camera: "cam1"})
-	add(t, s, events.Event{Time: day2, Kind: events.RouterDown, Router: "router1"})
+	add(t, s, events.Event{Time: day2, Kind: events.DiskLow})
 	last := add(t, s, events.Event{Time: day2.Add(time.Hour), Kind: events.Motion, Camera: "cam2"})
 	if last.ID != 4 {
 		t.Errorf("fourth event = %+v, want id 4", last)
@@ -69,7 +69,7 @@ func TestAddQueryAndRestart(t *testing.T) {
 	for _, store := range []*events.Store{s, open(t, path, 1<<20)} {
 		check(store, events.Query{}, 4, 3, 2, 1)
 		check(store, events.Query{Camera: "cam1"}, 2, 1)
-		check(store, events.Query{Kind: events.RouterDown}, 3)
+		check(store, events.Query{Kind: events.DiskLow}, 3)
 		check(store, events.Query{Day: "2026-11-29"}, 1)
 		check(store, events.Query{Day: "2026-11-30", Camera: "cam1"}, 2)
 		check(store, events.Query{Limit: 2}, 4, 3)
@@ -330,8 +330,8 @@ func TestDamagedLinesInTheMiddle(t *testing.T) {
 
 {"id":2,"time":"2026-11-30T08:01:00Z","kind":"motion"}garbage
 {"time":"2026-11-30T08:01:30Z","kind":"motion"}
-{"id":3,"time":"2026-11-30T08:02:00Z","kind":"router_down","router":"router1"}
-` + "\x00\x00\x00\n" + `{"id":4,"time":"2026-11-30T08:03:00Z","kind":"router_up","router":"router1"}
+{"id":3,"time":"2026-11-30T08:02:00Z","kind":"offline","camera":"cam1"}
+` + "\x00\x00\x00\n" + `{"id":4,"time":"2026-11-30T08:03:00Z","kind":"online","camera":"cam1"}
 `
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -455,7 +455,7 @@ func TestEmptyStoreAnswersWithAnEmptyList(t *testing.T) {
 	if err != nil || got == nil || len(got) != 0 {
 		t.Errorf("empty store: %v, %v; want an empty list, not nothing", got, err)
 	}
-	for _, bad := range []events.Kind{"", "MOTION", "router-down"} {
+	for _, bad := range []events.Kind{"", "MOTION", "router-down", "router_down", "router_up"} {
 		if _, err := s.Add(events.Event{Kind: bad}); err == nil {
 			t.Errorf("kind %q was recorded", bad)
 		}
@@ -469,7 +469,7 @@ func TestStoredTimesAreUTCAndKept(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	s := open(t, path, 1<<20)
 	when := time.Date(2026, 11, 30, 21, 15, 3, 0, time.FixedZone("UTC+5:30", 19800))
-	e := add(t, s, events.Event{Kind: events.Motion, Time: when, Camera: "cam3", Router: "router2", Detail: "Back yard"})
+	e := add(t, s, events.Event{Kind: events.Motion, Time: when, Camera: "cam3", Detail: "Back yard"})
 	if !e.Time.Equal(when) || e.Time.Location() != time.UTC {
 		t.Errorf("stored time %v, want %v in UTC", e.Time, when)
 	}
@@ -477,7 +477,7 @@ func TestStoredTimesAreUTCAndKept(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("reopened: %v, %v", got, err)
 	}
-	if r := got[0]; !r.Time.Equal(when) || r.Camera != "cam3" || r.Router != "router2" || r.Detail != "Back yard" || r.Kind != events.Motion {
+	if r := got[0]; !r.Time.Equal(when) || r.Camera != "cam3" || r.Detail != "Back yard" || r.Kind != events.Motion {
 		t.Errorf("reopened event = %+v, want every field kept", r)
 	}
 }
@@ -927,18 +927,19 @@ func TestOpenMotionEventsAreClosedAtStart(t *testing.T) {
 	}
 }
 
-func TestUnresolvedSaysWhatWasStillWrong(t *testing.T) {
+func TestUnresolvedSaysWhichCamerasWereStillOffline(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "events.jsonl"), 1<<20)
 	at := func(m int) time.Time { return time.Date(2026, 11, 30, 4, m, 0, 0, time.UTC) }
 	add(t, s, events.Event{Time: at(1), Kind: events.Offline, Camera: "cam1"})
 	add(t, s, events.Event{Time: at(2), Kind: events.Online, Camera: "cam1"})
 	add(t, s, events.Event{Time: at(3), Kind: events.Offline, Camera: "cam2"})
-	add(t, s, events.Event{Time: at(4), Kind: events.RouterDown, Router: "router1"})
+	add(t, s, events.Event{Time: at(4), Kind: events.Offline})
 	add(t, s, events.Event{Time: at(5), Kind: events.Motion, Camera: "cam2"})
-	add(t, s, events.Event{Time: at(6), Kind: events.Offline, Camera: "cam4"})
-	add(t, s, events.Event{Time: at(7), Kind: events.RouterUp, Router: "router2"})
-	offline, down := s.Unresolved(map[string]string{"cam1": "", "cam2": "", "cam3": "router1", "cam4": "router2"})
-	want := map[string]time.Time{"cam2": at(3), "cam3": at(4)}
+	add(t, s, events.Event{Time: at(6), Kind: events.Online, Camera: "cam4"})
+	add(t, s, events.Event{Time: at(7), Kind: events.Offline, Camera: "cam4"})
+	add(t, s, events.Event{Time: at(8), Kind: events.Offline, Camera: "cam4"})
+	offline := s.Unresolved()
+	want := map[string]time.Time{"cam2": at(3), "cam4": at(8)}
 	if len(offline) != len(want) {
 		t.Errorf("offline = %v, want %v", offline, want)
 	}
@@ -947,8 +948,76 @@ func TestUnresolvedSaysWhatWasStillWrong(t *testing.T) {
 			t.Errorf("%s offline since %v, want %v", id, offline[id], since)
 		}
 	}
-	if len(down) != 1 || down[0] != "router1" {
-		t.Errorf("routers down = %v, want [router1]", down)
+}
+
+// earlierEvents is an event list as the version that still grouped cameras by router wrote it.
+const earlierEvents = `{"id":1,"time":"2026-11-01T10:00:00Z","kind":"offline","camera":"cam1","router":"router1","detail":"Front door is offline"}
+{"id":2,"time":"2026-11-01T10:01:00Z","kind":"online","camera":"cam1","router":"router1","detail":"Front door is back online"}
+{"id":3,"time":"2026-11-01T10:02:00Z","kind":"router_down","router":"router1","detail":"Upstairs Wi-Fi is not answering, so its cameras are offline"}
+{"id":4,"time":"2026-11-01T10:03:00Z","kind":"router_up","router":"router1","detail":"Upstairs Wi-Fi is answering again"}
+{"id":5,"time":"2026-11-01T10:04:00Z","kind":"motion","camera":"cam3"}
+`
+
+func TestEventsWrittenByAnEarlierVersionStillLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	if err := os.WriteFile(path, []byte(earlierEvents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, path, 1<<20)
+	if len(s.Warnings()) != 0 {
+		t.Errorf("an event list from an earlier version was treated as damaged: %v", s.Warnings())
+	}
+	if copies, _ := filepath.Glob(path + ".damaged-*"); len(copies) != 0 {
+		t.Errorf("the event list was kept aside: %v", copies)
+	}
+	if data, _ := os.ReadFile(path); string(data) != earlierEvents {
+		t.Error("opening the event list rewrote the file")
+	}
+	kinds := func(s *events.Store) string {
+		t.Helper()
+		list, err := s.Query(events.Query{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range list {
+			out = append(out, fmt.Sprintf("%d:%s", e.ID, e.Kind))
+		}
+		return strings.Join(out, " ")
+	}
+	const all = "5:motion 4:router_up 3:router_down 2:online 1:offline"
+	if got := kinds(s); got != all {
+		t.Errorf("events = %s, want every line of the earlier file: %s", got, all)
+	}
+	list, _ := s.Query(events.Query{Limit: 3, Before: 5})
+	if len(list) != 3 || list[1].Detail != "Upstairs Wi-Fi is not answering, so its cameras are offline" || !list[1].Time.Equal(time.Date(2026, 11, 1, 10, 2, 0, 0, time.UTC)) {
+		t.Errorf("the earlier events lost their time or their words: %+v", list)
+	}
+	for _, gone := range []events.Kind{"router_down", "router_up"} {
+		if gone.Valid() {
+			t.Errorf("%s still counts as a kind", gone)
+		}
+		if _, err := s.Query(events.Query{Kind: gone}); err == nil {
+			t.Errorf("a query for the kind %s, which no longer exists, was accepted", gone)
+		}
+		if _, err := s.Add(events.Event{Kind: gone}); err == nil {
+			t.Errorf("a new %s event was recorded", gone)
+		}
+	}
+	if offline := s.Unresolved(); len(offline) != 0 {
+		t.Errorf("cameras still offline = %v, want none: the front door came back", offline)
+	}
+
+	if err := s.CloseUnended(); err != nil {
+		t.Fatal(err)
+	}
+	add(t, s, events.Event{Kind: events.Offline, Camera: "cam3"})
+	again := open(t, path, 1<<20)
+	if got := kinds(again); got != "6:offline "+all || len(again.Warnings()) != 0 {
+		t.Errorf("after the file was rewritten and reopened: %s, warnings %v; want the earlier events kept", got, again.Warnings())
+	}
+	if data, _ := os.ReadFile(path); strings.Contains(string(data), `"router"`) {
+		t.Errorf("after a rewrite the router key is still in the file: %s", data)
 	}
 }
 

@@ -332,7 +332,6 @@ class CameraSettingsScreen extends SettingsForm {
     this.orderStep = stepperRow({ label: 'Order', lessLabel: 'Move earlier in the list', moreLabel: 'Move later in the list', focusPrefix: 'cs-order', onStep: (d) => this.move(d) });
     this.rec = switchRow({ label: 'Recording', focusKey: 'cs-rec', onChange: (v) => change(`recording:${id}`, cameraSwitchChange(store.get().settings, id, 'recording', v), `turn ${onOff(v)} recording`) });
     this.motion = switchRow({ label: 'Motion alerts', focusKey: 'cs-motion', onChange: (v) => change(`motionAlerts:${id}`, cameraSwitchChange(store.get().settings, id, 'motionAlerts', v), `turn ${onOff(v)} motion alerts`) });
-    this.router = valueRow({ label: 'Router' });
     this.moving = valueRow({ label: 'Moving' });
     this.addressSub = h('span', { class: 'row-sub' });
     this.addressWhy = reasonLine();
@@ -345,7 +344,7 @@ class CameraSettingsScreen extends SettingsForm {
     this.fixed = section('', this.name, this.order);
     this.fixed.setNote("Names and order can't be changed here yet.");
     this.editCard = section('', this.nameEdit, this.orderStep);
-    this.card = h('div', { class: 'form-body' }, this.fixed, this.editCard, section('', this.rec, this.motion), section('', this.address, this.router, this.moving), section('', this.removeRow));
+    this.card = h('div', { class: 'form-body' }, this.fixed, this.editCard, section('', this.rec, this.motion), section('', this.address, this.moving), section('', this.removeRow));
     this.content.append(this.card, this.missing);
   }
 
@@ -433,7 +432,6 @@ class CameraSettingsScreen extends SettingsForm {
     switchOff(this.addressWhy, [this.addressBtn], s.atHome ? '' : AWAY_REASON);
     const bytes = Number(c.recordedBytes);
     setText(this.removeSub, Number.isFinite(bytes) && bytes > 0 ? `Also deletes its recordings (${formatBytes(bytes)}).` : bytes === 0 ? 'It has no recordings.' : 'Also deletes its recordings.');
-    this.router.setValue(c.router ? c.router.name : 'Not set');
     this.moving.setValue(s.ptzEnabled ? 'On' : 'Off');
   }
 }

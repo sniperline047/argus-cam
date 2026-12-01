@@ -72,7 +72,7 @@ or newer, and [Git](https://git-scm.com/).
    Open `.env.local` and fill in the cameras' sign-in (`CAMERA_USERNAME`, `CAMERA_PASSWORD`), where they serve
    video (`RTSP_PORT`, `RTSP_PATH_HD`, `RTSP_PATH_SD`; the camera's manual has them), your router
    (`HOME_GATEWAY_IP`, and `HOME_GATEWAY_MAC` from its label) and the full path of the engine you just built
-   (`GO2RTC_BIN`). Set `PTZ_ENABLED=false`, and delete the example `CAMERA_1_...` and `ROUTER_1_...` lines.
+   (`GO2RTC_BIN`). Set `PTZ_ENABLED=false`.
 
 4. **Start it,** and open the address it prints.
 
