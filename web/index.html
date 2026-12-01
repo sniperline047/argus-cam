@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-mode="phone">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <meta http-equiv="Content-Security-Policy" content="style-src 'self'">
+  <title>Argus</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icons/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="apple-mobile-web-app-title" content="Argus">
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/styles/base.css">
+  <link rel="stylesheet" href="/styles/components.css">
+  <link rel="stylesheet" href="/styles/screens.css">
+  <link rel="stylesheet" href="/styles/tv.css">
+  <script type="module" src="/src/app.js"></script>
+</head>
+<body>
+  <div id="app" class="app">
+    <hc-nav id="nav" data-focus-zone="nav" hidden></hc-nav>
+    <div class="app-main">
+      <main id="screen" class="screen-host" tabindex="-1" data-focus-zone="main">
+        <div class="boot" aria-hidden="true"></div>
+      </main>
+    </div>
+  </div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <dialog id="dialog" class="dialog"></dialog>
+  <div id="player-park" class="player-park" hidden></div>
+</body>
+</html>

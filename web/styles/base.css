@@ -1,0 +1,172 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+h1, h2, h3, p, ol {
+  margin: 0;
+}
+
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+:root:not([data-mode="phone"]) p {
+  max-width: 60ch;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible,
+:root[data-mode="tv"] :focus {
+  outline: 4px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.tile:focus-visible,
+.event-row:focus-visible,
+:root[data-mode="tv"] :focus-visible,
+:root[data-mode="tv"] :focus {
+  transform: scale(1.03);
+  transition: transform var(--anim) ease-out;
+}
+
+:root[data-mode="tv"] .tl-track:focus-visible,
+:root[data-mode="tv"] .tl-track:focus,
+main:focus-visible,
+main:focus {
+  transform: none;
+}
+
+main:focus-visible,
+main:focus {
+  outline: none;
+}
+
+.icon {
+  width: var(--icon-m);
+  height: var(--icon-m);
+  flex: none;
+  stroke-width: var(--icon-stroke);
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.app {
+  min-height: 100dvh;
+  display: flex;
+}
+
+.app-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.screen-host {
+  flex: 1;
+  min-width: 0;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+  padding: var(--safe-top) calc(var(--gutter) + var(--safe-right)) var(--s6) calc(var(--gutter) + var(--safe-left));
+  max-width: 1264px;
+  width: 100%;
+}
+
+:root[data-mode="wide"] .screen {
+  margin-inline: auto;
+}
+
+:root[data-mode="phone"] .app {
+  padding-bottom: calc(var(--nav-h) + var(--safe-bottom));
+}
+
+:root[data-mode="phone"] .app.no-nav {
+  padding-bottom: 0;
+}
+
+.is-stale .tile-badge {
+  display: none;
+}
+
+.is-stale .screen-host {
+  filter: grayscale(0.6);
+  opacity: 0.7;
+}
+
+.player-park {
+  display: none;
+}
+
+.boot {
+  min-height: 60vh;
+}
+
+.tv-only {
+  display: none !important;
+}
+
+:root[data-mode="tv"] .tv-only:not([hidden]) {
+  display: flex !important;
+}
+
+:root[data-mode="tv"] .phone-wide-only {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

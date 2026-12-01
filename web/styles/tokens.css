@@ -1,0 +1,180 @@
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --rail: #000000;
+  --surface: #0D0D0E;
+  --raised: #161617;
+  --media: #0B0B0C;
+  --border: #1F1F22;
+  --border-strong: #2E2E33;
+  --text: #F2F2F3;
+  --text-2: #BDBDC2;
+  --text-3: #85858D;
+  --selected: #F2F2F3;
+  --on-selected: #000000;
+  --selected-soft: #161617;
+  --ok: #3FB56B;
+  --ok-soft: #0E1F14;
+  --warning: #F2C230;
+  --warning-soft: #1F1A08;
+  --on-warning: #000000;
+  --recording: #E5484D;
+  --danger: #E5484D;
+  --danger-soft: #220C0D;
+  --focus: #FFFFFF;
+  --tl-recorded: #4A4A52;
+  --tl-motion: #BDBDC2;
+  --switch-thumb: #F2F2F3;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --hover: color-mix(in srgb, var(--text) 6%, var(--raised));
+  --segment-on: var(--surface);
+  --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --toast-bg: var(--raised);
+  --toast-text: var(--text);
+  --toast-border: var(--border-strong);
+
+  --on-media: #FFFFFF;
+  --on-media-2: rgba(255, 255, 255, 0.86);
+  --scrim: rgba(0, 0, 0, 0.62);
+  --scrim-strong: rgba(0, 0, 0, 0.82);
+  --fade: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 100%);
+  --fade-top: linear-gradient(0deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 100%);
+  --video-bg: #000000;
+  --ok-media: #3FB56B;
+  --warning-media: #F2C230;
+
+  --font: "Inter", "SF Pro Text", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --w-regular: 400;
+  --w-control: 500;
+  --w-strong: 600;
+
+  --fs-display: 32px;
+  --lh-display: 36px;
+  --fs-title: 20px;
+  --lh-title: 26px;
+  --fs-strong: 16px;
+  --lh-strong: 22px;
+  --fs-body: 16px;
+  --lh-body: 24px;
+  --fs-small: 13px;
+  --lh-small: 18px;
+  --fs-caption: 12px;
+  --lh-caption: 16px;
+  --track-caps: 0.6px;
+  --track-code: 4px;
+  --icon-stroke: 1.6;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
+  --r-badge: 4px;
+  --r-control: 6px;
+  --r-card: 8px;
+  --r-pill: 999px;
+
+  --h-sm: 32px;
+  --h-compact: 36px;
+  --h-default: 40px;
+  --h-lg: 44px;
+  --h-control-row: 56px;
+  --tap: 44px;
+  --button-h: 40px;
+  --header-h: 56px;
+  --nav-h: 56px;
+  --rail-w: 88px;
+  --gutter: 16px;
+  --section-gap: 24px;
+  --tile-gap: 12px;
+  --icon-s: 16px;
+  --icon-m: 20px;
+  --anim: 180ms;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* The TV stays dark whatever the device says. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-mode="tv"]) {
+    color-scheme: light;
+    --bg: #FFFFFF;
+    --rail: #FFFFFF;
+    --surface: #FFFFFF;
+    --raised: #F3F3F4;
+    --media: #E9E9EB;
+    --border: #E4E4E7;
+    --border-strong: #CECED3;
+    --text: #0B0B0C;
+    --text-2: #3F3F45;
+    --text-3: #6B6B73;
+    --selected: #0B0B0C;
+    --on-selected: #FFFFFF;
+    --selected-soft: #F3F3F4;
+    --ok: #2B8A3E;
+    --ok-soft: #E8F4EB;
+    --warning: #856000;
+    --warning-soft: #FBF5E4;
+    --on-warning: #FFFFFF;
+    --recording: #D13438;
+    --danger: #D13438;
+    --danger-soft: #FCECEC;
+    --focus: #0B0B0C;
+    --tl-recorded: #C4C4CA;
+    --tl-motion: #3F3F45;
+    --switch-thumb: #FFFFFF;
+    --shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+    --backdrop: rgba(0, 0, 0, 0.35);
+    --segment-on: #FFFFFF;
+    --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    --toast-bg: #0B0B0C;
+    --toast-text: #FFFFFF;
+    --toast-border: #0B0B0C;
+  }
+}
+
+:root[data-mode="wide"] {
+  --gutter: 32px;
+  --tile-gap: 16px;
+}
+
+:root[data-mode="tv"] {
+  --fs-display: 64px;
+  --lh-display: 72px;
+  --fs-title: 32px;
+  --lh-title: 40px;
+  --fs-strong: 24px;
+  --lh-strong: 30px;
+  --fs-body: 22px;
+  --lh-body: 30px;
+  --fs-small: 20px;
+  --lh-small: 26px;
+  --fs-caption: 18px;
+  --lh-caption: 24px;
+  --track-caps: 1px;
+  --track-code: 8px;
+  --tap: 56px;
+  --button-h: 62px;
+  --h-control-row: 72px;
+  --header-h: 80px;
+  --rail-w: 140px;
+  --gutter: 64px;
+  --section-gap: 40px;
+  --tile-gap: 24px;
+  --icon-s: 24px;
+  --icon-m: 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --anim: 0ms;
+  }
+}

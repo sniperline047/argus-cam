@@ -1,0 +1,46 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+  GO_COVERAGE_MIN: "80"
+  PAGE_COVERAGE_MIN: "84"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Format, vet and build
+        run: make fmt-check vet vet-phone build phone-build
+
+      - name: Go tests with coverage
+        run: |
+          go test -count=1 -coverpkg=./internal/...,./cmd/...,./web/... -coverprofile=cover.out ./...
+          total=$(go tool cover -func=cover.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
+          echo "Go coverage: ${total}% (minimum ${GO_COVERAGE_MIN}%)" | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -v got="$total" -v min="$GO_COVERAGE_MIN" 'BEGIN { exit (got + 0 < min + 0) }'
+
+      - name: Page tests with coverage
+        run: >
+          node --test --experimental-test-coverage
+          --test-coverage-include='web/src/**'
+          --test-coverage-lines="$PAGE_COVERAGE_MIN"
+          tests/web/

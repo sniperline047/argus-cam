@@ -1,0 +1,12 @@
+--- a/pkg/core/writebuffer.go
++++ b/pkg/core/writebuffer.go
+@@ -51,6 +51,9 @@
+ 		return closer.Close()
+ 	}
+ 	w.mu.Lock()
++	if w.err == nil {
++		w.err = io.ErrClosedPipe
++	}
+ 	w.done()
+ 	w.mu.Unlock()
+ 	return nil
