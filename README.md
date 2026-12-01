@@ -14,6 +14,19 @@ computer or a TV, records them, and lets nobody else in.
 There is no account to create, no ads, and no company in the middle. The video goes from your cameras to a machine
 of your own, the hub, and from there only to devices you have approved.
 
+<p align="center">
+  <img src="docs/screenshots/live.png" width="24%" alt="The Live screen on a phone: three cameras, each live and recording">
+  <img src="docs/screenshots/camera.png" width="24%" alt="One camera on a phone, with its picture quality and recordings">
+  <img src="docs/screenshots/add-camera.png" width="24%" alt="Adding a camera: its address, its name, and three checks passed">
+  <img src="docs/screenshots/devices.png" width="24%" alt="Devices: a new TV waiting for approval with its 4-digit code, and the approved devices">
+</p>
+
+<img src="docs/screenshots/tv.png" alt="The Live screen on a TV, made for a remote: one large picture, two small ones and the latest movement" width="100%">
+
+<sub>These screens show made-up cameras with drawn pictures, not anybody's home.</sub>
+
+## How it fits together
+
 <img src="docs/overview.svg" alt="Cameras at home send video to the hub (a phone, a Raspberry Pi or a PC), which runs Argus and its video engine. Phones, tablets, computers and TVs reach the hub through Tailscale. Motion clips can go to cloud storage, locked first." width="100%">
 
 ## What it does
