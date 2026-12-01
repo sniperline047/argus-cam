@@ -6,289 +6,172 @@
 
 Named after the watchman of Greek myth, and after the dog who waited twenty years for Odysseus.
 
-A small, private, ad-free web app for watching and recording IP cameras. One Go program serves one web page, keeps
-the cameras' passwords to itself, and can be reached from outside the local network only through
-[Tailscale](https://tailscale.com). The hub it runs on can be any always-on Linux machine; a spare Android phone
-under Termux is one tested option.
+[![Checks](https://github.com/sniperline047/argus-cam/actions/workflows/check.yml/badge.svg)](https://github.com/sniperline047/argus-cam/actions/workflows/check.yml)
+
+Argus is one small program for the cameras in your home. It shows them live to your family on a phone, a tablet, a
+computer or a TV, records them, and lets nobody else in.
+
+There is no account to create, no ads, and no company in the middle. The video goes from your cameras to a machine
+of your own, the hub, and from there only to devices you have approved.
+
+<img src="docs/overview.svg" alt="Cameras at home send video to the hub (a phone, a Raspberry Pi or a PC), which runs Argus and its video engine. Phones, tablets, computers and TVs reach the hub through Tailscale. Motion clips can go to cloud storage, locked first." width="100%">
 
 ## What it does
 
-- **Live view** of any camera that speaks RTSP, with sound, on a phone, a tablet or a TV driven by a remote.
-- **Finds cameras by hardware address** through ONVIF, so a camera that gets a new address from the router is followed;
-  a camera that stops hearing the network-wide search is still found at its last address, and the camera login only
-  goes to devices the neighbour table shows as one of the cameras.
-- **Cameras are added in the app.** An admin lets the hub look for cameras on the home network, or types an
-  address; the camera is tested (it answers, it accepts the sign-in, both video streams are there) before it is
-  saved. Cameras can be given a new address or removed the same way, without a restart.
-- **Moves cameras** that support ONVIF pan and tilt (admins only; can be switched off).
-- **Records** in one-minute segments, always or only on motion, in a loop: each camera gets an equal share of the
-  space set for recordings and its oldest recordings are deleted when its share is full.
-- **Uploads motion clips** to any S3-compatible storage.
-- **Alerts** when a camera goes offline or comes back (one alert for all cameras behind a router whose Wi-Fi is down),
-  and on motion, through the log, [ntfy](https://ntfy.sh) or a webhook.
-- **Devices and roles:** a new device sees nothing until an admin approves it. Viewers can watch; only admins can
-  change anything.
+| | |
+| --- | --- |
+| **Watch** | Every camera live, with sound, on a phone, a tablet, a computer or a TV. |
+| **Add cameras** | In the app: let the hub look for them, or type an address. Each one is tested before it is saved. |
+| **Keep up** | A camera that gets a new address from the router is followed by its hardware address. |
+| **Record** | All the time or only when something moves, in a loop that never fills the drive. |
+| **Share** | A new device sees nothing until you approve it. Viewers can watch; only admins can change anything. |
+| **Reach it from anywhere** | Through [Tailscale](https://tailscale.com), with no port opened on your router. |
+| **Back up to the cloud** | Motion clips are copied to cloud storage of your choice, locked first, so the storage company cannot watch them. |
+| **Move** | Pan and tilt, for cameras that can, and only for admins. |
 
-## How it is built
+## What it runs on
 
-- A Go server with no cgo. It starts [go2rtc](https://github.com/AlexxIT/go2rtc) as a private helper on a unix socket;
-  the video engine has no network listener of its own.
-- A page made of native web components, with no packages and a strict Content-Security-Policy.
-- Remote access through Tailscale's `tsnet`, so the app is its own device on the network and needs no open ports.
-  The HTTPS certificate for the app's Tailscale name is fetched at start-up, before any device connects.
-- Camera passwords are sent only when the machine can prove it is on the home network, and never appear in logs.
+| | |
+| --- | --- |
+| **The hub**, which runs Argus | A spare Android phone (under [Termux](https://termux.dev)), a Raspberry Pi, or any Linux machine that stays on |
+| **Watching** | An iPhone or Android phone, a tablet, a computer, a smart TV, or a TV stick such as an Amazon Fire TV Stick: anything with a modern browser |
+| **Cameras** | Any that speak RTSP. With ONVIF as well, the hub can find them, follow them and move them. |
+| **Cloud backup**, optional | Any S3-compatible storage |
 
-More detail is in `docs/ARCHITECTURE.md`, `docs/API.md` (every endpoint) and `docs/FRONTEND.md`.
+Tried so far: an Android phone as the hub, and an iPhone and a desktop browser for watching. The others should
+work, and have not been tried yet.
 
-## Layout
+## Set it up
 
-```
-cmd/argus/         entry point: reads the -env flag and starts the app
-cmd/argus-door/    entry point of the spare way in, a separate small program (see "The spare way in")
-internal/app         starts everything in the right order and stops it cleanly
-internal/access      the list of approved devices and their approval codes
-internal/alerts      which events become alerts, and the log, ntfy and webhook senders
-internal/aside       keeps a damaged state file aside (the newest three) instead of losing it
-internal/camadmin    adds, re-addresses and removes cameras while the app runs
-internal/camcheck    tests a camera before it is saved: reach, sign-in, video
-internal/cameras     follows cameras to their current address, notices when one goes quiet
-internal/certroots   uses Termux's list of trusted certificate authorities when Android's own is too old
-internal/cloud       the S3-compatible uploader and the upload queue for motion clips
-internal/cloudcmd    the "cloud" commands: test, keygen, keynumber, lock, unlock
-internal/config      reads the settings file
-internal/devicecmd   the "devices" command: list, set-role, forget
-internal/disk        free space on the state folder's drive
-internal/dnsfix      name lookups on systems that have no /etc/resolv.conf
-internal/door        the spare way in: its settings, its Tailscale device, and passing connections to SSH
-internal/engine      runs go2rtc on a private socket and keeps track of the running copy
-internal/events      the event list (motion, offline, online, router, disk, recording problems, camera list changes)
-internal/fmp4        reads frame sizes out of the engine's fragmented MP4 stream
-internal/listen      where the local page listens: loopback port, private socket, or off
-internal/lockbox     locks (encrypts) a clip with the owner's public key before upload, and unlocks it again
-internal/logfile     the size-limited log file
-internal/maintenance the SSH maintenance door for admin devices over Tailscale
-internal/motion      guesses movement from frame sizes
-internal/netguard    checks this machine is on the home network before camera passwords are used, and which addresses a camera may have
-internal/onvif       finds cameras and talks to their control service
-internal/recorder    recording segments, motion watching, keeping and deleting old recordings
-internal/roster      the camera list, saved in the state folder
-internal/rtsp        asks a camera to describe a video stream, for the camera test
-internal/server      the web page, the camera and device API, the video proxy, roles
-internal/settings    the Alerts and Recording choices, saved in the state folder
-internal/streams     each camera's stream names and video sources
-internal/tailnet     joins the Tailscale network
-web/                 the page itself, built into the program
-tests/               all tests, laid out like the source
-docs/                ARCHITECTURE.md, API.md, FRONTEND.md
-scripts/             smoke-local.sh: start the test server, print the camera list, stop it
-                     build-engine.sh: build the video engine with the fix in patches/
-patches/             the one-line fix for go2rtc v1.9.15
-```
+Try it on your own computer first, with a camera or two on the same Wi-Fi. You need [Go](https://go.dev/dl/) 1.27
+or newer, and [Git](https://git-scm.com/).
 
-## Build and test
+1. **Download and build.**
 
-Everything is built with `CGO_ENABLED=0`; the Makefile sets it.
+   ```bash
+   git clone https://github.com/sniperline047/argus-cam.git
+   cd argus-cam
+   make build
+   ```
 
-```
-make build        # bin/argus
-make test         # all Go tests
-make web-test     # the page's tests (node --test tests/web/, no packages)
-make vet          # go vet for this machine
-make vet-phone    # go vet for linux/arm64
-make fmt-check    # fails if any file needs gofmt
-make phone-build  # compile check for linux/arm64
-make door         # bin/argus-door, the spare way in
-make door-phone   # compile check of argus-door for linux/arm64
-make check        # all of the above, in one go
-```
+2. **Build the video engine.** Argus uses [go2rtc](https://github.com/AlexxIT/go2rtc) v1.9.15 with
+   [a one-line fix](patches/); without the fix it can crash while recording.
 
-The test that swaps the video engine needs go2rtc installed (on the PATH or in `~/go/bin`) and is skipped otherwise.
+   ```bash
+   go mod download github.com/AlexxIT/go2rtc@v1.9.15
+   scripts/build-engine.sh bin/go2rtc
+   ```
 
-### The video engine
+3. **Make your settings file.**
 
-Use go2rtc v1.9.15 built with the small fix in `patches/`. The unchanged v1.9.15 can crash when a recording request
-ends, because it may still write to a connection it has already finished; with recording on, that happened several
-times an hour on a slow hub. Once the engine's source is in Go's module cache
-(`go mod download github.com/AlexxIT/go2rtc@v1.9.15`):
+   ```bash
+   cp .env.example .env.local
+   chmod 600 .env.local
+   ```
 
-```
-scripts/build-engine.sh bin/go2rtc                           # for this machine
-scripts/build-engine.sh bin/go2rtc-linux-arm64 linux arm64   # for a Linux arm64 hub
-```
+   Open `.env.local` and fill in the cameras' sign-in (`CAMERA_USERNAME`, `CAMERA_PASSWORD`), where they serve
+   video (`RTSP_PORT`, `RTSP_PATH_HD`, `RTSP_PATH_SD`; the camera's manual has them), your router
+   (`HOME_GATEWAY_IP`, and `HOME_GATEWAY_MAC` from its label) and the full path of the engine you just built
+   (`GO2RTC_BIN`). Set `PTZ_ENABLED=false`, and delete the example `CAMERA_1_...` and `ROUTER_1_...` lines.
 
-Point `GO2RTC_BIN` in the settings file at the result.
+4. **Start it,** and open the address it prints.
 
-## Run locally
+   ```bash
+   make run-local
+   ```
 
-1. Copy `.env.example` to `.env.local`, fill it in, **change `PTZ_ENABLED=true` to `PTZ_ENABLED=false`**, and run
-   `chmod 600 .env.local`. The test server must never move a real camera. The app refuses a settings file that other
-   users can read.
-2. `make run-local`, then open the address it prints (for example `http://127.0.0.1:8085`). It refuses to start
-   unless `.env.local` has `PTZ_ENABLED=false`.
+   ```
+   argus: on this computer, open http://127.0.0.1:8080
+   ```
 
-The page opened on this computer is the admin console. Other devices reach the app only through Tailscale and start
-as "waiting for approval" until an admin lets them in.
+5. **Add your first camera.** In the page, go to Settings, Cameras, Add camera. Choose "Look for cameras", or type
+   the camera's address. Argus checks that the camera answers, accepts the sign-in and has both video streams, and
+   only then saves it.
 
-Set `PTZ_ENABLED=false` to switch moving the cameras off: the arrows disappear and the app never asks a camera to move.
+The page you open on the hub itself is the admin console. Every other device has to be let in.
 
-### Cameras
+## Move it to a hub
 
-Cameras are added in the app, by an admin, under Settings, Cameras: "Look for cameras" lets the hub search the home
-network, or the address can be typed. The camera is checked before it is saved: it answers, it accepts the sign-in
-(`CAMERA_USERNAME` and `CAMERA_PASSWORD`, shared by all cameras and still set in the settings file), and both video
-streams are there. A camera can be given another address or removed in the same place; removing a camera deletes
-its recordings. Up to 16 cameras. The hub must be at home to add or check a camera, and only addresses on the home
-network are accepted.
+The hub is the machine that stays on at home. A spare Android phone under [Termux](https://termux.dev) is the one
+Argus was built on; a Raspberry Pi or any other Linux machine should do.
 
-The list is kept in `cameras.json` in the state folder. The `CAMERA_n_*` block in the settings file is optional: the
-cameras listed there are copied into the app's list the first time the app starts, and those lines are never read
-again (the log says so once per start while they are still there). With no such lines the app starts with no
-cameras and invites the admin to add the first one.
+Build Argus for it, copy the program, the engine and your settings file over, and give the hub a name on Tailscale
+with `TAILSCALE_HOSTNAME`. The first start prints a sign-in link: open it, approve the new device, and the hub is
+at an address like `https://argus.example.ts.net` for every device on your Tailscale network. A free Tailscale account is
+enough.
 
-`APP_LISTEN` can also be `unix:/path/to.sock` or `off`. The socket's folder must be yours alone (`chmod 700`).
-Reach the socket with `curl --unix-socket /path/to.sock -H 'Host: 127.0.0.1:8080' http://127.0.0.1:8080/api/me`;
-anything that changes something also needs `-H 'Origin: http://127.0.0.1:8080'`, for example
-`curl --unix-socket /path/to.sock -H 'Host: 127.0.0.1:8080' -H 'Origin: http://127.0.0.1:8080' -X POST -d '{"role":"viewer"}' http://127.0.0.1:8080/api/devices/ID/role`.
-Set `LOG_FILE` to keep the log in a file that never grows past `LOG_MAX_MB` megabytes.
+[Running Argus on a hub](docs/HUB.md) has every step, a start-up script, and what it took on an Android phone.
 
-Alerts go to the app log unless `ALERT_SENDER` and the matching `ALERT_NTFY_*` or `ALERT_WEBHOOK_URL` keys are set.
-Keep the local test server on the log sender so nothing is sent anywhere.
+## Living with it
 
-With remote access on (`TAILSCALE_HOSTNAME` set) the app refuses to start unless `HOME_GATEWAY_IP` and
-`HOME_GATEWAY_MAC` name the home router, because without them it cannot tell whether it is at home before it uses the
-camera password. To run without that check on purpose, set `HOME_NETWORK_CHECK=off` and leave `HOME_GATEWAY_MAC`
-empty. With remote access off (the local test server) nothing changes: an empty `HOME_GATEWAY_MAC` only logs a warning.
+- **Watching.** Live shows every camera. Tap one to see it alone, choose the small or the sharp picture, and turn
+  the sound on. A device that cannot play the sharp picture keeps the small one and says so.
+- **On a TV.** In the TV's browser, or the browser of a stick such as an Amazon Fire TV Stick, open the page once
+  with `?tv=1` at the end of the address. That layout is made for a remote's arrows and OK button.
+- **Recording.** Off until you switch it on, under Settings, Recording. You choose how much space recordings may
+  use; each camera gets an equal share, and its oldest recordings make room for new ones.
+- **Family.** A new device shows a 4-digit code and waits. Check the code with the person, then approve the device
+  under Settings, Devices, as a viewer or an admin.
+- **Alerts.** Movement, and a camera going offline or coming back, show in Activity. They can also be sent to
+  [ntfy](https://ntfy.sh) or a webhook.
+- **Cloud backup.** Optional. Motion clips are copied to any S3-compatible storage, locked on the hub first. Only
+  you hold the key that opens them, so the storage company cannot watch your home. See
+  [Recording and cloud backup](docs/RECORDING.md).
 
-## Recording and cloud upload
+## When it says no
 
-Recording is off until it is switched on from the settings (`PUT /api/settings`, `recording.mode` `always` or
-`motion`, and each camera's `recording` switch). Segments of about one minute go to
-`<state folder>/recordings/<camera>/<local day>/<first frame in UTC, ms>-<length in ms>ms.mp4`, for example
-`cam1/2026-11-30/20261130T040000.250Z-58750ms.mp4`; each is a complete MP4 that plays on its own. Consecutive
-segments overlap by about 1 to 3 seconds on every camera, so the camera connection stays open from one segment to the
-next; the API's `skip` says how much to skip. A file that goes missing from the drive is dropped from the list and the
-space figures when it is next opened, or within 10 minutes. Switching recording off keeps what was recorded up to that moment. Recording is a loop:
-`recording.capGB` (default `RECORD_MAX_GB`, else 20) is split equally between the cameras, and when a camera's share is
-full its own oldest files are deleted; there is no time limit. `GET /api/recordings/status` tells an admin per camera how long
-its share holds at its recent rate (`holdsSeconds`); a viewer is never given the space or retention figures. A change of `capGB` above what the drive can hold is refused with
-the largest value allowed. Motion alerts are off for every camera until switched on; motion is guessed from frame
-sizes, not from the picture. Motion clips are uploaded
-only when cloud storage is set up. To check cloud storage settings once they are filled in:
-`./bin/argus -env .env cloud test` (uploads and deletes a tiny file).
+Argus refuses rather than guesses. These are the refusals you are most likely to meet, in its own words.
 
-Every clip is locked (encrypted) on the hub before it is uploaded, so the storage company cannot watch it. The hub
-holds only a locking key; the unlocking key stays with the owner. Set it up once, on your own computer, not on the hub:
+| It says | What to do |
+| --- | --- |
+| `settings file ... is readable by other users` | Run the `chmod 600` it suggests. The file holds the camera password. |
+| `refusing to start: .env.local must say PTZ_ENABLED=false` | Set it. The test server never moves a real camera. |
+| `go2rtc was not found; set GO2RTC_BIN in the settings file` | Point `GO2RTC_BIN` at the engine from step 2. |
+| `that address is not on the home network` | A camera's address starts like the hub's own. Check you typed the camera's, not the router's. |
+| `Argus is away from home, so it cannot reach the cameras` | The hub is not on the home network it was set up for, so it will not use the camera password. |
+| `remote access is on ... but HOME_GATEWAY_MAC is empty` | Fill in the router's hardware address, so the hub can tell it is at home. |
+| `this Tailscale network has no HTTPS names yet` | Turn on MagicDNS and HTTPS Certificates in the Tailscale admin console. |
+
+## Without the page
+
+The page does almost everything. A few things are done at the command line, for setting up and for the day the
+page is out of reach:
 
 ```
-./bin/argus cloud keygen -out argus-unlocking-key.txt
+./bin/argus -env FILE                              start the app
+./bin/argus -env FILE devices list                 list the devices and their roles
+./bin/argus -env FILE devices set-role ID admin    change a role: admin, viewer, pending or blocked
+./bin/argus -env FILE devices forget ID            forget a device
+./bin/argus -env FILE cloud test                   check the cloud storage settings with a tiny file
+./bin/argus cloud keygen -out FILE                 make the keys that lock and unlock cloud clips
+./bin/argus cloud unlock -key FILE CLIP.enc        unlock a downloaded clip
+./bin/argus-door -env FILE                         start the spare way in
 ```
 
-It writes the unlocking key (one line, a file only you can read; it never replaces an existing file) and prints a
-`CLOUD_ENCRYPT_PUBLIC_KEY=...` line and the key number of the pair, for example `3F9A-0C21-77BE-45D0`. Paste the line
-into the hub's settings file. The locking key cannot open clips, but keep it private all the same: anyone who has it
-could make clips that look as if they came from your cameras. Copy the unlocking key into your password manager,
-with its key number beside it. If the unlocking key is lost, the uploaded clips can never be opened again; whoever
-has it can open them all.
+Everything else is one settings file. `.env.example` lists every setting with a comment above it, and the file
+with your camera password in it is never committed.
 
-Before you trust the pair with footage, try it once, still on your own computer and before you delete the key file.
-Lock any small file with the line you pasted into the hub, then unlock it with the key you kept:
+## How it keeps strangers out
 
-```
-echo "trial" > trial.txt
-./bin/argus cloud lock -to 'CLOUD_ENCRYPT_PUBLIC_KEY=argus-lock-v1:...' trial.txt
-./bin/argus cloud unlock -key argus-unlocking-key.txt -out trial-unlocked.txt trial.txt.enc
-```
+- The only way in from outside the house is Tailscale. Argus opens no port on your router.
+- A device nobody approved sees nothing, not even the camera names.
+- Camera passwords are used only when the hub can tell it is on the home network, and never appear in a log.
+- The video engine has no network listener of its own; Argus talks to it over a private socket.
+- Clips are locked on the hub before they are uploaded. The unlocking key never goes near the hub.
 
-If the last command answers `Unlocked trial.txt.enc into trial-unlocked.txt`, the two keys belong together; a key of
-another pair is refused, and the refusal names both key numbers. Then delete the key file and the trial files. Later, to check the hub itself:
-its log line at start and `./bin/argus -env .env cloud test` both show the key number the hub locks with, and
-`./bin/argus cloud keynumber -key argus-unlocking-key.txt` shows the number of an unlocking key without unlocking
-anything. The two numbers must be the same; if they are not, the hub is locking clips that your key cannot open.
+> [!CAUTION]
+> Argus is a personal project and has not been audited. Keep it behind Tailscale: never forward a port to it or put
+> it on the open internet. It cannot protect a hub that somebody else can sign in to.
 
-Locked clips are stored under their usual name plus `.enc`. To watch one, download it and run:
+## More to read
 
-```
-./bin/argus cloud unlock -key argus-unlocking-key.txt 20261130T040000.250Z-58750ms.mp4.enc
-```
+- [Running Argus on a hub](docs/HUB.md): building for the hub, the first admin, keeping it running, Android notes
+- [Recording and cloud backup](docs/RECORDING.md): where recordings go, how much is kept, locking and unlocking clips
+- [The spare way in](docs/SPARE_WAY_IN.md): a second small program for the day the app won't start
+- [Architecture](docs/ARCHITECTURE.md), [API](docs/API.md) and [the page](docs/FRONTEND.md): how it is built, and
+  what has and hasn't been tried
+- [Contributing](CONTRIBUTING.md) and the [changelog](CHANGELOG.md)
 
-The key file must be readable by you alone (`chmod 600`). Without `-key` the unlocking key is piped in on standard
-input (`your-password-manager-command | ./bin/argus cloud unlock FILE.enc`); it is never taken from the command line
-and never typed or pasted at the keyboard, where it would stay on the screen. The clip is written beside the locked
-file, under the name the hub locked it under (the last part of it, never its folders), and the whole name with camera
-and day is printed; `-out FILE` chooses another place. A locked file that is not called what it was locked as is
-refused, because that is how a clip swapped or relabelled in the storage shows; if you renamed or moved the file
-yourself, add `-renamed`. When the file sits in a plain download folder only the file name can be compared, and the
-command says so. An existing file is never replaced. A locked file that was changed, cut short or locked with another
-key is refused and nothing is kept; while a clip is being unlocked it is called `<name>.part`, which is never a whole
-clip, and a `.part` file left by a run that was stopped is cleared by the next run. None of `keygen`, `keynumber`,
-`lock` and `unlock` needs a settings file. With cloud storage set up and no `CLOUD_ENCRYPT_PUBLIC_KEY`, the app refuses
-to start; `CLOUD_ENCRYPT=off` uploads clips unlocked on purpose. The names and sizes of the uploaded files are not
-hidden, and clips uploaded before the key was set stay as they were.
+## Licence
 
-## Managing devices without the page
-
-For recovery, for example when no admin device can open the page:
-
-```
-./bin/argus -env .env devices list
-./bin/argus -env .env devices set-role DEVICE-ID admin     # or viewer, pending, blocked
-./bin/argus -env .env devices forget DEVICE-ID
-```
-
-It only reads the settings file and the device list, so it works without the cameras or the network, and it is safe
-to use while the app is running: the app picks up the change within a second and restarts live video.
-
-Admins have an order. An admin device may make a viewer, block or forget another admin only if that one became an
-admin after it did; an admin from before this was recorded counts as the earliest, and two such admins cannot change
-each other. So a relative who is made an admin cannot lock the owner's phone out. The two ways around the order are
-this command and the page opened on the hub itself (the local page, `APP_LISTEN`, with `LOCAL_ROLE` left as admin):
-both may change any device. Use them to lower or remove an early admin, or when a device was lost.
-
-## The spare way in (argus-door)
-
-`argus-door` is a second, very small program for the machine the app runs on. It joins Tailscale as a device of its
-own and does one thing: it passes connections that arrive on one port of its own Tailscale name to the SSH server on
-the same machine. It is there for the day the app itself will not start, or the only admin device has been replaced,
-and the app's own maintenance door is therefore out of reach. It shares nothing with the running app: its own
-program file, settings file, state folder and Tailscale name. It has no page and opens no port on the machine or the
-home network.
-
-Who gets through: only a person's own device signed in to Tailscale with one of the names in `DOOR_ALLOWED_LOGINS`.
-Every device signed in with such a name gets through, so the SSH server's own key check stays the real lock; the
-helper never looks inside a connection. Everyone else is closed at once with one line in the log (at most one a
-minute per device). At most 2 connections at a time, each closed after 15 minutes with nothing passing.
-
-Settings (`door.env.example` lists them with made-up values):
-
-| Setting | Meaning |
-|---|---|
-| `DOOR_TAILSCALE_HOSTNAME` | The helper's own Tailscale name. Required; different from the app's. |
-| `DOOR_STATE_DIR` | Its own folder for its Tailscale keys, a full path. Required; refused if it is the app's state folder or inside it. |
-| `DOOR_ALLOWED_LOGINS` | Tailscale sign-in names, comma-separated, written out in full. Required; no wildcards. |
-| `DOOR_PORT` | Port on the helper's Tailscale name. Default 2222. |
-| `DOOR_TARGET` | The SSH server, an address on this machine with a port. Default `127.0.0.1:8022`. |
-| `DOOR_LOG_FILE`, `DOOR_LOG_MAX_MB` | Optional log file (full path) and its size limit in megabytes (default 5). |
-| `DOOR_DNS_SERVERS` | Optional name-lookup servers for systems with no `/etc/resolv.conf`. Default `1.1.1.1,8.8.8.8`. |
-
-To run it:
-
-1. Copy `door.env.example` to `.env.door`, fill it in and run `chmod 600 .env.door`. The helper refuses a settings
-   file that other users can read, and one that holds any setting it does not know.
-2. `make door`, then `./bin/argus-door -env .env.door`. For an Android phone, build with
-   `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags timetzdata -o bin/argus-door-linux-arm64 ./cmd/argus-door`.
-3. The first start prints a Tailscale sign-in link. Open it on a device where you are signed in and approve the new
-   device. In the Tailscale admin console, switch off key expiry for it, or it drops off the network when its key
-   runs out.
-4. From an allowed device: `ssh -p 2222 USER@NAME`, where NAME is the name the helper prints when it opens.
-
-It has been tested with stand-ins for Tailscale and the SSH server only; it has not been run on a real Tailscale
-network yet.
-
-## Secrets
-
-Camera passwords and storage keys live only in `.env` files, which are never committed. `.env.example` lists every
-setting with placeholder values.
-
-## License
-
-[MIT](LICENSE) © 2026 sniperline047.
+[MIT](LICENSE) © 2026 sniperline047. Argus has no connection to any camera maker, to Tailscale or to go2rtc.
