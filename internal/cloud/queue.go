@@ -32,14 +32,17 @@ type Item struct {
 	NextTry  time.Time `json:"nextTry"`
 }
 
-// lastResult is the outcome kept in the status file, so it survives a restart.
+// lastResult is the outcome kept in the status file, so it survives a restart. LastUpload is when a clip last
+// reached the cloud: a failure or `cloud test` never moves it, and a file written before it existed has none.
 type lastResult struct {
-	State  string    `json:"state"`
-	Detail string    `json:"detail"`
-	At     time.Time `json:"at"`
+	State      string    `json:"state"`
+	Detail     string    `json:"detail"`
+	At         time.Time `json:"at"`
+	LastUpload time.Time `json:"lastUpload,omitzero"`
 }
 
-// StatusFile is the name of the file, beside the queue, that keeps the last upload or test result.
+// StatusFile is the name of the file, beside the queue, that keeps the last upload or test result and the time of
+// the last clip upload.
 const StatusFile = "cloud-status.json"
 
 // Queue keeps files to upload in a private JSON file so they survive a restart, and uploads them in the
@@ -52,12 +55,14 @@ type Queue struct {
 	logf       func(format string, args ...any)
 	now        func() time.Time
 
-	mu       sync.Mutex
-	items    []Item
-	state    string
-	detail   string
-	warnings []string
-	wake     chan struct{}
+	mu            sync.Mutex
+	items         []Item
+	state         string
+	detail        string
+	lastUpload    time.Time
+	statusUnsaved bool
+	warnings      []string
+	wake          chan struct{}
 }
 
 // OpenQueue is OpenQueueIn with the queue's own folder as the recordings folder.
@@ -75,7 +80,7 @@ func OpenQueueIn(path, recordings string, uploader Uploader, logf func(format st
 		if data, err := os.ReadFile(q.statusPath()); err == nil {
 			var r lastResult
 			if json.Unmarshal(data, &r) == nil && (r.State == StateOK || r.State == StateError) {
-				q.state, q.detail = r.State, plainOnly(r.Detail)
+				q.state, q.detail, q.lastUpload = r.State, plainOnly(r.Detail), r.LastUpload.UTC()
 			}
 		}
 	}
@@ -125,14 +130,20 @@ func removeLeftovers(dir string, logf func(format string, args ...any)) {
 
 func (q *Queue) statusPath() string { return filepath.Join(filepath.Dir(q.path), StatusFile) }
 
-// SaveResult records the outcome of an upload or of `cloud test` in the status file beside a queue at queuePath.
+// SaveResult records the outcome of `cloud test` in the status file beside a queue at queuePath. A test is not a
+// clip, so the time of the last clip upload already in the file is kept as it is.
 func SaveResult(queuePath string, err error) error {
-	r := lastResult{State: StateOK, At: time.Now().UTC().Truncate(time.Second)}
+	path := filepath.Join(filepath.Dir(queuePath), StatusFile)
+	var kept lastResult
+	if data, readErr := os.ReadFile(path); readErr == nil {
+		_ = json.Unmarshal(data, &kept)
+	}
+	r := lastResult{State: StateOK, At: time.Now().UTC().Truncate(time.Second), LastUpload: kept.LastUpload}
 	if err != nil {
 		r.State, r.Detail = StateError, plainOf(err)
 	}
 	data, _ := json.Marshal(r)
-	return writeFile(filepath.Join(filepath.Dir(queuePath), StatusFile), data)
+	return writeFile(path, data)
 }
 
 func plainOf(err error) string {
@@ -180,6 +191,14 @@ func (q *Queue) Warnings() []string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return append([]string(nil), q.warnings...)
+}
+
+// LastUpload reports when a clip last reached the cloud, kept across restarts; the zero time when none is known.
+// A failed upload or `cloud test` does not move it.
+func (q *Queue) LastUpload() time.Time {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.lastUpload
 }
 
 // Len reports how many files wait.
@@ -263,14 +282,18 @@ func (q *Queue) open(rel string) (*os.File, error) {
 	return root.Open(rel)
 }
 
-// Step tries every file whose time has come, once. An upload cut short by shutdown is not counted as a try.
+// Step tries every file whose time has come, once. An upload cut short by shutdown is not counted as a try. The
+// queue is saved once at the end, and with it the time of the last upload when a clip went up.
 func (q *Queue) Step(ctx context.Context) {
 	changed := false
 	defer func() {
+		q.mu.Lock()
+		defer q.mu.Unlock()
 		if changed {
-			q.mu.Lock()
 			_ = q.saveLocked()
-			q.mu.Unlock()
+		}
+		if q.statusUnsaved {
+			q.saveStatusLocked()
 		}
 	}()
 	q.mu.Lock()
@@ -332,16 +355,26 @@ func isOutside(err error) bool {
 	return errors.As(err, &pe) && strings.Contains(pe.Err.Error(), "escapes")
 }
 
+// setResultLocked takes in the outcome of one clip upload. A change of state is saved at once; a further success
+// only moves the time of the last upload, which Step saves at the end of its pass.
 func (q *Queue) setResultLocked(err error) {
 	state, detail := StateOK, ""
 	if err != nil {
 		state, detail = StateError, plainOf(err)
+	} else {
+		q.lastUpload = q.now().UTC().Truncate(time.Second)
+		q.statusUnsaved = true
 	}
-	if state == q.state && detail == q.detail {
-		return
+	if state != q.state || detail != q.detail {
+		q.state, q.detail = state, detail
+		q.saveStatusLocked()
 	}
-	q.state, q.detail = state, detail
-	_ = SaveResult(q.path, err)
+}
+
+func (q *Queue) saveStatusLocked() {
+	q.statusUnsaved = false
+	data, _ := json.Marshal(lastResult{State: q.state, Detail: q.detail, At: q.now().UTC().Truncate(time.Second), LastUpload: q.lastUpload})
+	_ = writeFile(q.statusPath(), data)
 }
 
 func (q *Queue) saveLocked() error {

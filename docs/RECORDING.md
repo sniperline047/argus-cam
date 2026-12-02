@@ -42,6 +42,8 @@ settings. To check the settings once they are filled in:
 
 It uploads and deletes a tiny file.
 
+On the Recording screen, under Cloud backup, an admin sees when the last clip was uploaded and how many are waiting.
+
 The uploader has been tested against a stand-in storage server only. It has not been run against a real storage
 service yet.
 

@@ -1,6 +1,6 @@
 /** The page's state and the pure rules that change it. Screens read from the store and re-render when it changes. */
 
-import { cameraName, formatTime, formatDuration, dayKey, now } from './format.js';
+import { cameraName, formatTime, formatDuration, formatAgo, dayKey, now } from './format.js';
 
 /**
  * A tiny observable store. `set` merges a patch and tells subscribers; unchanged values do not notify, and a subscriber
@@ -495,15 +495,24 @@ export function storageSummary(settings, cameras, recStatus) {
 }
 
 /**
- * Cloud backup in words: {short, value, note, ok}. "off" is not set up, "waiting" (or any value not known yet) is set
- * up with nothing uploaded, "ok" is working, "error" is not working.
+ * Cloud backup in words: {short, value, note, uploads, ok}. "off" is not set up, "waiting" (or any value not known
+ * yet) is set up with nothing uploaded, "ok" is working, "error" is not working. `uploads` is "Last clip uploaded 2
+ * minutes ago · 0 waiting" while it is working or not working and the hub says how many clips wait (admins only);
+ * empty otherwise.
  */
-export function cloudWords(recStatus) {
+export function cloudWords(recStatus, at = now()) {
   const c = recStatus && !recStatus.notSetUp ? recStatus.cloud : 'off';
-  if (!c || c === 'off') return { short: 'Backup not set up', value: 'Not set up', note: 'A cloud copy keeps motion clips safe if the hub is lost or stolen.', ok: false };
-  if (c === 'ok') return { short: 'Backup working', value: 'Working', note: '', ok: true };
-  if (c === 'error') return { short: 'Backup not working', value: 'Not working', note: "Cloud backup isn't working. It will try again by itself.", ok: false };
-  return { short: 'Backup set up', value: 'Set up', note: "Nothing has been uploaded yet.", ok: false };
+  if (!c || c === 'off') return { short: 'Backup not set up', value: 'Not set up', note: 'A cloud copy keeps motion clips safe if the hub is lost or stolen.', uploads: '', ok: false };
+  if (c === 'ok') return { short: 'Backup working', value: 'Working', note: '', uploads: uploadWords(recStatus, at), ok: true };
+  if (c === 'error') return { short: 'Backup not working', value: 'Not working', note: "Cloud backup isn't working. It will try again by itself.", uploads: uploadWords(recStatus, at), ok: false };
+  return { short: 'Backup set up', value: 'Set up', note: "Nothing has been uploaded yet.", uploads: '', ok: false };
+}
+
+function uploadWords(recStatus, at) {
+  const waiting = recStatus.cloudWaiting;
+  if (!Number.isInteger(waiting) || waiting < 0) return '';
+  const ago = formatAgo(recStatus.cloudLastUpload, at);
+  return `${ago ? `Last clip uploaded ${ago}` : 'No clip has been uploaded yet'} · ${waiting} waiting`;
 }
 
 /** Whether anything has ever been recorded and kept, from the newer field or, before it exists, the older one. */

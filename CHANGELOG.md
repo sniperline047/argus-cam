@@ -5,6 +5,10 @@ What changed in each version of Argus, newest first, in the shape of
 
 ## Unreleased
 
+### Added
+
+- The Recording screen shows an admin when the last clip was uploaded to the cloud and how many are waiting.
+
 ### Removed
 
 - The numbered `CAMERA_1_...` lines in the settings file. They are no longer read; cameras are added in the app, under Settings, Cameras.

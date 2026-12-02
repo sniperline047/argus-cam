@@ -421,7 +421,20 @@ func TestQueueStatusHoldsNoFilePath(t *testing.T) {
 	}
 }
 
-func TestAPassSavesOnceAndTheStatusOnlyOnChange(t *testing.T) {
+func readStatus(t *testing.T, dir string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, cloud.StatusFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st map[string]any
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatalf("status file is not readable: %v", err)
+	}
+	return st
+}
+
+func TestAPassSavesTheQueueOnceAndTheStatusAfterEveryPassThatUploaded(t *testing.T) {
 	dir := t.TempDir()
 	queue := filepath.Join(dir, "queue.json")
 	status := filepath.Join(dir, cloud.StatusFile)
@@ -445,12 +458,19 @@ func TestAPassSavesOnceAndTheStatusOnlyOnChange(t *testing.T) {
 	if err := os.Remove(status); err != nil {
 		t.Fatalf("no status file after the first success: %v", err)
 	}
+	q.Step(context.Background())
+	if _, err := os.Stat(status); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a pass with nothing to upload rewrote the status file (%v)", err)
+	}
 	if err := q.Add(clipFile(t, dir, "rec/cam1/2026-11-30/050000.mp4"), "cam1/5.mp4"); err != nil {
 		t.Fatal(err)
 	}
 	q.Step(context.Background())
-	if _, err := os.Stat(status); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("another success rewrote the status file although nothing changed (%v)", err)
+	if st := readStatus(t, dir); st["state"] != cloud.StateOK || st["lastUpload"] != q.LastUpload().Format(time.RFC3339) {
+		t.Errorf("another success saved %v, want the state and the time of that upload (%s)", st, q.LastUpload().Format(time.RFC3339))
+	}
+	if err := os.Remove(status); err != nil {
+		t.Fatal(err)
 	}
 	up.fail = errors.New("refused")
 	if err := q.Add(clipFile(t, dir, "rec/cam1/2026-11-30/060000.mp4"), "cam1/6.mp4"); err != nil {
@@ -462,6 +482,153 @@ func TestAPassSavesOnceAndTheStatusOnlyOnChange(t *testing.T) {
 	}
 	if items := readItems(t, queue); len(items) != 1 || items[0].Attempts != 1 {
 		t.Errorf("after a failed try the saved queue is %+v, want the one file with one attempt", items)
+	}
+	if err := os.Remove(status); err != nil {
+		t.Fatal(err)
+	}
+	q.Step(context.Background())
+	if _, err := os.Stat(status); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a pass with nothing due rewrote the status file (%v)", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".queue-") {
+			t.Errorf("a temporary file was left: %s", e.Name())
+		}
+	}
+}
+
+func TestLastUploadIsSetByASuccessAndSurvivesReopening(t *testing.T) {
+	dir := t.TempDir()
+	queue := filepath.Join(dir, "queue.json")
+	q, err := cloud.OpenQueue(queue, &recording{}, (&logLines{}).logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !q.LastUpload().IsZero() {
+		t.Fatalf("a new queue says a clip was uploaded at %s", q.LastUpload())
+	}
+	if err := q.Add(clipFile(t, dir, "rec/cam1/2026-11-30/040000.mp4"), "cam1/1.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	if !q.LastUpload().IsZero() {
+		t.Errorf("a clip that only waits counted as uploaded at %s", q.LastUpload())
+	}
+	before := time.Now().UTC().Truncate(time.Second)
+	q.Step(context.Background())
+	last := q.LastUpload()
+	if last.Before(before) || last.After(time.Now()) || last.Location() != time.UTC || last.Nanosecond() != 0 {
+		t.Fatalf("last upload = %s, want now, in UTC, to the second", last)
+	}
+	if st := readStatus(t, dir); st["lastUpload"] != last.Format(time.RFC3339) || st["state"] != cloud.StateOK {
+		t.Errorf("status file = %v, want the time of the upload", st)
+	}
+	again, err := cloud.OpenQueue(queue, &recording{}, (&logLines{}).logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.LastUpload().Equal(last) {
+		t.Errorf("after reopening the last upload is %s, want %s", again.LastUpload(), last)
+	}
+	off, err := cloud.OpenQueue(queue, nil, (&logLines{}).logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !off.LastUpload().IsZero() {
+		t.Errorf("with cloud upload off the last upload is %s, want none", off.LastUpload())
+	}
+}
+
+func TestAFailureOrACloudTestDoesNotMoveTheLastUpload(t *testing.T) {
+	dir := t.TempDir()
+	queue := filepath.Join(dir, "queue.json")
+	const earlier = "2026-11-30T04:00:00Z"
+	want, _ := time.Parse(time.RFC3339, earlier)
+	saved := `{"state":"ok","detail":"","at":"2026-11-30T04:00:05Z","lastUpload":"` + earlier + `"}`
+	if err := os.WriteFile(filepath.Join(dir, cloud.StatusFile), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	up := &recording{fail: errors.New("refused")}
+	logs := &logLines{}
+	q, err := cloud.OpenQueue(queue, up, logs.logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !q.LastUpload().Equal(want) {
+		t.Fatalf("loaded last upload = %s, want %s", q.LastUpload(), earlier)
+	}
+	if err := q.Add(clipFile(t, dir, "rec/cam1/2026-11-30/050000.mp4"), "cam1/5.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	q.Step(context.Background())
+	if state, _ := q.Status(); state != cloud.StateError || !q.LastUpload().Equal(want) || q.Len() != 1 {
+		t.Errorf("after a failed upload: state %s, last upload %s, %d waiting; want error, %s, 1", state, q.LastUpload(), q.Len(), earlier)
+	}
+	if st := readStatus(t, dir); st["state"] != cloud.StateError || st["lastUpload"] != earlier {
+		t.Errorf("status file after a failed upload = %v, want the earlier upload time kept", st)
+	}
+
+	if err := cloud.SaveResult(queue, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st := readStatus(t, dir); st["state"] != cloud.StateOK || st["lastUpload"] != earlier || st["at"] == earlier {
+		t.Errorf("status file after a test that worked = %v, want ok with the earlier upload time", st)
+	}
+	if err := cloud.SaveResult(queue, errors.New("refused")); err != nil {
+		t.Fatal(err)
+	}
+	if st := readStatus(t, dir); st["state"] != cloud.StateError || st["lastUpload"] != earlier {
+		t.Errorf("status file after a test that failed = %v, want error with the earlier upload time", st)
+	}
+	again, err := cloud.OpenQueue(queue, &recording{}, (&logLines{}).logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.LastUpload().Equal(want) {
+		t.Errorf("after two tests the last upload is %s, want %s", again.LastUpload(), earlier)
+	}
+	if strings.Contains(logs.all(), "uploaded") {
+		t.Errorf("the log has a line about an upload that worked: %q", logs.all())
+	}
+}
+
+func TestACloudTestAloneIsNotAClipUpload(t *testing.T) {
+	dir := t.TempDir()
+	queue := filepath.Join(dir, "queue.json")
+	if err := cloud.SaveResult(queue, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st := readStatus(t, dir); st["state"] != cloud.StateOK || st["lastUpload"] != nil {
+		t.Errorf("status file after a test = %v, want ok and no upload time", st)
+	}
+	q, err := cloud.OpenQueue(queue, &recording{}, (&logLines{}).logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := q.Status(); state != cloud.StateOK || !q.LastUpload().IsZero() {
+		t.Errorf("after a test: state %s, last upload %s; want ok and none", state, q.LastUpload())
+	}
+}
+
+func TestAnOldStatusFileWithoutAnUploadTimeStillLoads(t *testing.T) {
+	for _, tc := range []struct{ saved, state, detail string }{
+		{`{"state":"ok","detail":"","at":"2026-11-30T04:00:00Z"}`, cloud.StateOK, ""},
+		{`{"state":"error","detail":"` + cloud.Unreachable + `","at":"2026-11-30T04:00:00Z"}`, cloud.StateError, cloud.Unreachable},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, cloud.StatusFile), []byte(tc.saved), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		q, err := cloud.OpenQueue(filepath.Join(dir, "queue.json"), &recording{}, (&logLines{}).logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state, detail := q.Status(); state != tc.state || detail != tc.detail {
+			t.Errorf("%s loaded as %s %q, want %s %q", tc.saved, state, detail, tc.state, tc.detail)
+		}
+		if !q.LastUpload().IsZero() {
+			t.Errorf("%s loaded with a last upload of %s, want none: the old time may be a test or a failure", tc.saved, q.LastUpload())
+		}
 	}
 }
 

@@ -172,6 +172,8 @@ class StorageScreen extends SettingsForm {
     this.storage = h('section', { class: 'section' }, h('h2', { class: 'section-title', text: 'Storage' }), h('div', { class: 'card' }, this.cap, this.total), this.perCamera, this.storageNote);
     this.cloud = valueRow({ label: 'Cloud backup' });
     this.backup = section('Backup', this.cloud);
+    this.uploads = h('p', { class: 'section-note', hidden: true });
+    this.backup.append(this.uploads);
     this.content.append(
       h('section', { class: 'section' }, h('h2', { class: 'section-title', text: 'When to record' }), this.mode, this.modeNote),
       this.list, this.storage, this.backup);
@@ -240,6 +242,8 @@ class StorageScreen extends SettingsForm {
     this.cloud.setValue(cw.value);
     const why = r && r.cloud === 'error' ? plainDetail(r.cloudDetail) : '';
     this.backup.setNote(why ? `${cw.note} ${why}` : cw.note);
+    setText(this.uploads, cw.uploads);
+    this.uploads.hidden = !cw.uploads;
   }
 }
 

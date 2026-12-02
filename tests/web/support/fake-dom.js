@@ -64,6 +64,7 @@ class FakeElement extends FakeNode {
     this.attrs = new Map();
     this.listeners = new Map();
     this.rect = null;
+    this.style = {};
     if (this.tagName === 'INPUT') this.value = '';
     const el = this;
     this.dataset = new Proxy({}, {

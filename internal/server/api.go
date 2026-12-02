@@ -45,6 +45,8 @@ type Parts struct {
 	Recorder *recorder.Recorder
 	// Cloud reports the upload state ("off", "ok" or "error") and a plain detail.
 	Cloud func() (state, detail string)
+	// CloudUploads reports when a clip last reached the cloud (the zero time when none is known) and how many wait.
+	CloudUploads func() (last time.Time, waiting int)
 	// Disk reports the free and total bytes of the drive holding the recordings, 0 when unknown.
 	Disk func() (free, total uint64)
 	// Check looks for the cameras now, sharing a search already running, and returns once it is done or ctx ends.

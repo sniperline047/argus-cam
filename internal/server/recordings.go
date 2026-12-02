@@ -187,6 +187,13 @@ func (s *Server) handleRecordingStatus(w http.ResponseWriter, r *http.Request) {
 			room = 0
 		}
 		out["maxCapGB"] = room
+		if f := s.usedParts().CloudUploads; f != nil && cloudState != "off" {
+			last, waiting := f()
+			out["cloudWaiting"] = waiting
+			if at := timeOrNil(last); at != nil {
+				out["cloudLastUpload"] = at
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

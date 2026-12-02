@@ -533,3 +533,32 @@ test('with the list read and no camera left, every camera in Activity is a remov
   assert.equal(s.eventWords({ kind: 'camera_added', camera: 'cam1', cameraName: 'Old name', time: t }, cams, [], true).title, 'Patio', 'a camera still in the list keeps its name of today');
   assert.equal(s.eventWords({ kind: 'motion', camera: 'cam5', time: t }, cams, [left], true).title, 'Removed camera', 'another removed camera does not borrow the name');
 });
+
+test('cloud backup says when the last clip was uploaded and how many wait, only when the hub tells', () => {
+  const at = new Date('2026-12-02T10:00:00Z');
+  const ok = (extra) => s.cloudWords({ cloud: 'ok', ...extra }, at);
+  assert.equal(ok({ cloudLastUpload: '2026-12-02T09:58:00Z', cloudWaiting: 0 }).uploads, 'Last clip uploaded 2 minutes ago · 0 waiting');
+  assert.equal(ok({ cloudLastUpload: '2026-12-02T09:59:30Z', cloudWaiting: 1 }).uploads, 'Last clip uploaded just now · 1 waiting');
+  assert.equal(ok({ cloudLastUpload: '2026-12-02T07:00:00Z', cloudWaiting: 12 }).uploads, 'Last clip uploaded 3 hours ago · 12 waiting');
+  assert.equal(ok({ cloudLastUpload: '2026-11-30T10:00:00Z', cloudWaiting: 240 }).uploads, 'Last clip uploaded 2 days ago · 240 waiting');
+  assert.equal(ok({ cloudWaiting: 0 }).uploads, 'No clip has been uploaded yet · 0 waiting');
+  assert.equal(ok({ cloudLastUpload: null, cloudWaiting: 3 }).uploads, 'No clip has been uploaded yet · 3 waiting');
+  assert.equal(ok({ cloudLastUpload: 'not a time', cloudWaiting: 3 }).uploads, 'No clip has been uploaded yet · 3 waiting');
+  assert.deepEqual(ok({ cloudLastUpload: '2026-12-02T09:58:00Z', cloudWaiting: 0 }), { short: 'Backup working', value: 'Working', note: '', uploads: 'Last clip uploaded 2 minutes ago · 0 waiting', ok: true });
+
+  assert.deepEqual(ok({}), { short: 'Backup working', value: 'Working', note: '', uploads: '', ok: true }, 'a viewer or an older hub: as before');
+  assert.equal(ok({ cloudLastUpload: '2026-12-02T09:58:00Z' }).uploads, '', 'a time without a count says nothing');
+  for (const bad of ['3', -1, 1.5, NaN, null]) assert.equal(ok({ cloudLastUpload: '2026-12-02T09:58:00Z', cloudWaiting: bad }).uploads, '');
+
+  const failing = s.cloudWords({ cloud: 'error', cloudLastUpload: '2026-12-02T07:00:00Z', cloudWaiting: 12 }, at);
+  assert.equal(failing.note, "Cloud backup isn't working. It will try again by itself.", 'the error keeps its own words');
+  assert.equal(failing.uploads, 'Last clip uploaded 3 hours ago · 12 waiting');
+  assert.equal(s.cloudWords({ cloud: 'error', cloudWaiting: 4 }, at).uploads, 'No clip has been uploaded yet · 4 waiting');
+  assert.equal(s.cloudWords({ cloud: 'error' }, at).uploads, '');
+
+  for (const st of [null, { cloud: 'off', cloudWaiting: 2 }, { cloud: 'waiting', cloudWaiting: 2 }, { notSetUp: true, cloud: 'ok', cloudWaiting: 2 }]) {
+    assert.equal(s.cloudWords(st, at).uploads, '');
+  }
+  assert.equal(s.cloudWords({ cloud: 'waiting', cloudWaiting: 2 }, at).note, 'Nothing has been uploaded yet.');
+  assert.equal(s.storageSummary({ recording: { mode: 'off' }, cameras: {} }, [], { cloud: 'ok', cloudLastUpload: '2026-12-02T09:58:00Z', cloudWaiting: 0 }), 'Recording off · Backup working');
+});

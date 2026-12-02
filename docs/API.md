@@ -544,6 +544,10 @@ and each camera of an admin's answer also has `"problemDetail": "no video arrive
   problem; it will be tried again later", "a recording to upload could not be read". It never holds an address, a
   path or a raw error; the technical cause goes to the app log only, without the address. `oldest` is the start of
   the oldest stored segment of any camera, or `null`.
+- Admins, while `cloud` is not `off`: `cloudWaiting` is how many clips wait to be uploaded (a number, 0 when none),
+  and `cloudLastUpload` is when a clip last reached the cloud storage (`"2026-12-02T04:00:15Z"`, UTC, to the
+  second). `cloudLastUpload` is left out until a clip has been uploaded. It is kept across restarts, and a failed
+  upload or `cloud test` does not move it. A viewer gets neither, and both are left out while `cloud` is `off`.
 
 Segment ids look like `cam1-20261130T231543.250Z`: the camera and the segment's first frame in UTC, to the
 millisecond. Treat them as opaque. Files are named `<first frame in UTC, ms>-<play length in ms>ms.mp4` (for example

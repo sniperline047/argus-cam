@@ -520,6 +520,60 @@ func TestCloudDetailIsOnlyForAdmins(t *testing.T) {
 	}
 }
 
+func TestCloudUploadFiguresAreOnlyForAdmins(t *testing.T) {
+	state := "ok"
+	last := time.Date(2026, 12, 2, 9, 30, 15, 500, time.FixedZone("house", 5*3600+1800))
+	waiting := 12
+	s := buildRecSite(t, true, func(p *server.Parts) {
+		p.Cloud = func() (string, string) { return state, "" }
+		p.CloudUploads = func() (time.Time, int) { return last, waiting }
+	})
+	s.setRole("viewer", "viewer")
+	figures := func(who string) (lastUpload, waitingCount any, body string) {
+		t.Helper()
+		rec := s.get("/api/recordings/status", nil)
+		if who != "" {
+			rec = s.as(who, "/api/recordings/status", nil)
+		}
+		st := decode(t, rec)
+		return st["cloudLastUpload"], st["cloudWaiting"], rec.Body.String()
+	}
+
+	if at, n, _ := figures(""); at != "2026-12-02T04:00:15Z" || n != float64(12) {
+		t.Errorf("admin: cloudLastUpload %v, cloudWaiting %v; want the UTC time to the second and 12", at, n)
+	}
+	if _, _, body := figures("viewer"); strings.Contains(body, "cloudLastUpload") || strings.Contains(body, "cloudWaiting") || strings.Contains(body, "2026-12-02") {
+		t.Errorf("a viewer was given the upload figures: %s", body)
+	}
+
+	last, waiting = time.Time{}, 0
+	if _, n, body := figures(""); strings.Contains(body, "cloudLastUpload") || n != float64(0) {
+		t.Errorf("admin with no upload yet: %s; want no cloudLastUpload and cloudWaiting 0", body)
+	}
+	for _, st := range []string{"waiting", "error"} {
+		state = st
+		if _, n, _ := figures(""); n != float64(0) {
+			t.Errorf("admin while cloud is %s: cloudWaiting %v, want 0", st, n)
+		}
+	}
+
+	state, last, waiting = "off", time.Date(2026, 12, 2, 4, 0, 15, 0, time.UTC), 3
+	if _, _, body := figures(""); strings.Contains(body, "cloudLastUpload") || strings.Contains(body, "cloudWaiting") {
+		t.Errorf("admin while cloud is off: %s; want neither figure", body)
+	}
+	if _, _, body := figures("viewer"); strings.Contains(body, "cloudLastUpload") || strings.Contains(body, "cloudWaiting") {
+		t.Errorf("a viewer while cloud is off was given the upload figures: %s", body)
+	}
+
+	plain := buildRecSite(t, true, func(p *server.Parts) {
+		p.Cloud = func() (string, string) { return "ok", "" }
+	})
+	st := decode(t, plain.get("/api/recordings/status", nil))
+	if _, ok := st["cloudWaiting"]; ok || st["cloud"] != "ok" {
+		t.Errorf("without the upload figures wired in: %v; want cloud ok and no figures", st)
+	}
+}
+
 func TestViewerNeverGetsRetentionFigures(t *testing.T) {
 	s := newRecSite(t, true)
 	s.setRole("viewer", "viewer")

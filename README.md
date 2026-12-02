@@ -176,6 +176,10 @@ with your camera password in it is never committed.
 > Argus is a personal project and has not been audited. Keep it behind Tailscale: never forward a port to it or put
 > it on the open internet. It cannot protect a hub that somebody else can sign in to.
 
+Found a security problem? Please report it privately with
+[Report a vulnerability](https://github.com/sniperline047/argus-cam/security/advisories/new) on this repository's
+Security tab, and not in a public issue.
+
 ## More to read
 
 - [Running Argus on a hub](docs/HUB.md): building for the hub, the first admin, keeping it running, Android notes

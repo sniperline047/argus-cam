@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { settle, same } from '../support/fake-dom.js';
 import { pressOk, pressArrow, tap, dialogButton } from '../support/input.js';
 import { createHub, camera } from '../support/fake-hub.js';
-import { openScreen } from '../support/camera-screens.js';
+import { openScreen, START } from '../support/camera-screens.js';
 
 const LIST = 'hc-screen-cameras';
 const ONE = 'hc-screen-camera-settings';
@@ -249,4 +249,39 @@ test('Remove shows that it is working while the hub removes the camera, and a ca
   await settle();
   assert.deepEqual(hub.changes(), ['DELETE /api/cameras/cam1']);
   assert.equal(nav.hash(), '#/settings/cameras');
+});
+
+test('Recording shows under Cloud backup when the last clip was uploaded and how many wait', async (t) => {
+  const { screen, store, said, shown } = await openScreen(t, 'hc-screen-storage', { hub: createHub() });
+  const minutesAgo = (n) => new Date(START - n * 60000).toISOString();
+  const show = (cloud) => store.set({ recStatus: { enabled: true, hasRecordings: true, mode: 'always', cameras: [], ...cloud } });
+  const value = () => screen.cloud.querySelector('.row-value').textContent;
+
+  show({ cloud: 'ok', cloudLastUpload: minutesAgo(2), cloudWaiting: 0 });
+  assert.equal(value(), 'Working');
+  assert.equal(shown(screen.uploads), true);
+  assert.equal(screen.uploads.textContent, 'Last clip uploaded 2 minutes ago · 0 waiting');
+  assert.equal(screen.uploads.classList.contains('warn'), false, 'no yellow: nothing needs attention');
+  same(screen.uploads.parentNode, screen.backup);
+  assert.equal(screen.backup.note.hidden, true);
+
+  show({ cloud: 'ok', cloudWaiting: 3 });
+  assert.equal(screen.uploads.textContent, 'No clip has been uploaded yet · 3 waiting');
+
+  show({ cloud: 'error', cloudDetail: 'could not reach the storage service', cloudLastUpload: minutesAgo(185), cloudWaiting: 12 });
+  assert.equal(value(), 'Not working');
+  assert.equal(screen.backup.note.textContent, "Cloud backup isn't working. It will try again by itself. could not reach the storage service");
+  assert.equal(screen.uploads.textContent, 'Last clip uploaded 3 hours ago · 12 waiting');
+  const lines = said();
+  assert.ok(lines.indexOf(screen.backup.note.textContent) < lines.indexOf(screen.uploads.textContent), 'the reason it is failing comes first');
+
+  show({ cloud: 'ok' });
+  assert.equal(value(), 'Working');
+  assert.equal(screen.uploads.hidden, true, 'a viewer or an older hub: nothing more than before');
+  assert.equal(screen.uploads.textContent, '');
+  assert.equal(screen.backup.note.hidden, true);
+
+  show({ cloud: 'off', cloudWaiting: 2 });
+  assert.equal(screen.uploads.hidden, true);
+  assert.equal(screen.backup.note.textContent, 'A cloud copy keeps motion clips safe if the hub is lost or stolen.');
 });

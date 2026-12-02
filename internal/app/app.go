@@ -357,6 +357,9 @@ func Run(envPath string, logger *log.Logger) (failure error) {
 		Settings: choices,
 		Recorder: rec,
 		Cloud:    uploads.Status,
+		CloudUploads: func() (time.Time, int) {
+			return uploads.LastUpload(), uploads.Len()
+		},
 		Disk: func() (uint64, uint64) {
 			free, _ := disk.Free(cfg.StateDir)
 			total, _ := disk.Total(cfg.StateDir)
