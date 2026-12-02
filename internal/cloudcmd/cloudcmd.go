@@ -21,8 +21,10 @@ import (
 	"time"
 	"unicode"
 
+	"argus/internal/certroots"
 	"argus/internal/cloud"
 	"argus/internal/config"
+	"argus/internal/dnsfix"
 	"argus/internal/lockbox"
 )
 
@@ -65,11 +67,16 @@ func RunWith(envPath string, args []string, in io.Reader, out io.Writer) error {
 	return ErrUsage
 }
 
+// runTest checks the cloud settings of the settings file at envPath. Like the app at start, it first uses the
+// certificate authorities and name servers a system without its own (Android) needs, so the test reaches the
+// storage service from the same places the app does.
 func runTest(envPath string, out io.Writer) error {
 	cfg, err := config.Load(envPath)
 	if err != nil {
 		return err
 	}
+	certroots.Apply()
+	dnsfix.Apply(cfg.DNSServers)
 	if !cfg.Cloud.On() {
 		return errors.New("cloud upload is not set up: fill in CLOUD_ENDPOINT, CLOUD_BUCKET, CLOUD_REGION, CLOUD_ACCESS_KEY and CLOUD_SECRET_KEY in the settings file")
 	}
